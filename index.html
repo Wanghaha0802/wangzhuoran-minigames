@@ -95,7 +95,7 @@ function loopRide(dt,throttle){
   if(y<=42)fail('失速')
   return
  }
- let acc=(throttle?95+.09*v:-78)-v*.32-112*sin(theta)
+ let acc=(throttle?155-.39*v:-(78+v*.32)*.45)-112*sin(theta)
  v=clamp(v+acc*dt,0,cap())
  theta+=v*dt/R
  x=z+R*sin(theta);y=R*(1-cos(theta));a=theta;spin=v/R
@@ -112,21 +112,58 @@ function loopRide(dt,throttle){
 const end=12400,limit=69
 let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,saveAt,fast,freeLift,liftV,pearls,rumble
 let tier,hold,bonus,bonusTime,moveName,lastWheel
-const cap=()=>rage>0?555.55:310+15*tier
+const launchDuration=1.35,topSpeed=240/.36,coastAir=39*.45
+let airScale=1,launchTime=0,startedFull=false
+const cap=()=>rage>0?topSpeed:310+15*tier
+function launchStep(dt){
+ let old=launchTime
+ launchTime=min(launchDuration,launchTime+dt)
+ if(floor(old*3/launchDuration)!==floor(launchTime*3/launchDuration))tone(480+launchTime*310,.12)
+ if(launchTime<launchDuration&&(gas||keys.Space))return
+ startedFull=launchTime>=launchDuration
+ mode='run';drag=0
+ // The delivery clock starts when the wheels move.
+ v=startedFull?290:80+launchTime/launchDuration*150
+ if(startedFull){
+  kick=1;boost=1.1;shake=3;tone(1175,.22)
+  feedback('弹射起步！',mint,3)
+ }else feedback('起步',gold,1)
+}
+function launchPanel(mid,B){
+ let u=launchTime/launchDuration,n=floor(u*3)
+ let y0=H*.32
+ for(let i=0;i<3;i++){
+  let z=mid+(i-1)*32
+  c.fillStyle=ink;c.fillRect(z-13,y0-13,26,26)
+  c.fillStyle=i<=n?['#ff6654','#ffac42',gold][i]:'#655375'
+  c.fillRect(z-10,y0-10,20,20)
+  c.fillStyle=i<=n?white:'#827197';c.fillRect(z-8,y0-8,16,3)
+ }
+ label(3-n,mid,y0+46,38+9*(1-(u*3-n)),white,3)
+ label('按住不松 · 满格弹射',mid,B-8,14,gold,2)
+ c.fillStyle=ink;c.fillRect(mid-86,B+7,172,18)
+ for(let i=0;i<20;i++){
+  c.fillStyle=i<Math.ceil(20*u)?(i>=15?mint:gold):'#584365'
+  c.fillRect(mid-80+i*8,B+11,6,10)
+ }
+}
+
 function fireColor(){if(rage)return "hsl("+round(clock*260%360)+" 100% 73%)";return tier>=7?'#ff79c9':tier>=4?'#ffb43c':mint}
 function trick(name,points,impulse){
- let old=v
+ let old=v,previous=tier
+ tier=min(8,tier+points)
  if(rage>0)rage=min(8,rage+1)
- else if(tier===8&&name.includes("空翻")){
+ else if(previous<8&&tier===8){
   rage=5;wasWild=true;v=cap();say('hot',true);tone(1500,.3)
  }
- tier=min(8,tier+points);hold=6;moveName=name
+ hold=6;moveName=name
  burst(impulse+tier*4)
  bonus=round(v*.36)-round(old*.36);bonusTime=1.05
  tone(440+tier*83,.18)
 }
 function breakChain(){
- rage=tier=hold=bonusTime=boost=pumpGrace=charge=0
+ tier=max(0,tier-2);hold=tier?6:0
+ rage=bonusTime=boost=pumpGrace=charge=0
 }
 function resetRide(){restart8();
  tier=hold=bonus=bonusTime=0;lastWheel=-300
@@ -141,15 +178,15 @@ function burst(amount){
 }
 function pump(dt,hill,board){
  const downhill=max(0,-sin(hill))
- pressing=ground&&!board&&v>50&&downhill>.1&&lean>.36
+ pressing=ground&&!board&&v>50&&downhill>.065&&lean>.23
  if(pressing)charge=min(1,charge+dt*(2.1+downhill)*lean)
  else if(charge>0){
-  if(!board&&ground&&hill>-.15&&hill<.52&&charge>.22&&lean<.65){
+  if(!board&&ground&&hill>-.32&&hill<.74&&charge>.12&&lean<.78){
    pumpGrace=.38
    trick('压坡',1,25+charge*28)
    feedback('压坡加速  ×'+tier,fireColor(),2)
    charge=0
-  }else charge=max(0,charge-dt*(hill>.15||!ground?6:.65))
+  }else charge=max(0,charge-dt*(hill>.55||!ground?4:.34))
  }
  return pressing?lean*(60+downhill*164):0
 }
@@ -157,7 +194,7 @@ function juice(dt){
  kick*=exp(-4*dt);rumble*=exp(-5*dt)
  let speed=clamp((v-45)/230,0,1)
  let aim=lap?.86:1.12-.21*speed-.12*clamp((v-235)/170,0,1)-.08*kick-(boost?.035:0)
- if(rage)aim-=.085
+ if(rage)aim-=.11
  cam+=(aim-cam)*(1-exp(-dt*(kick>.5?12:4)))
  if(v>235&&!fast){fast=true;if(flash<.12)feedback('极速突破！',gold,1)}
  if(v<195)fast=false
@@ -201,7 +238,7 @@ function motor(){
   src.connect(band).connect(wind).connect(ac.destination);engine.start();src.start()
   audioRig={engine,gain,wind,band}
  }
- let {engine,gain,wind,band}=audioRig,u=v/555,on=mode=='run'&&!mute?1:0
+ let {engine,gain,wind,band}=audioRig,u=mode==='launch'?launchTime/launchDuration*.75:v/topSpeed,on=(mode==='run'||mode==='launch')&&!mute?1:0
  const set=(param,val)=>param.setTargetAtTime(val,ac.currentTime,.06)
  set(engine.frequency,64+285*u+(boost?38:0)+6*sin(clock*14))
  set(gain.gain,on*u*((gas||keys.Space)?.054:.017))
@@ -209,7 +246,7 @@ function motor(){
  set(wind.gain,on*(u*u*.23+kick*.17))
 }
 
-function reset(){resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
+function reset(){airScale=1;launchTime=0;startedFull=false;resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
 function tone(freq,len=.09){if(mute||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=freq;g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+len);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+len)}
 const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'弹簧码头'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'跨海终跳'],[10700,'月光回环'],[11200,'弹射直道']]
 const jumps=[[1990,139,62,112,34,-.3],[4690,160,77,195,43,-.32],[6720,140,60,213,40,-.4],[8430,135,64,238,48,-.4],[9980,150,70,272,51,-.45]]
@@ -317,22 +354,23 @@ function land(target,impact){
  }
 }
 function step(dt){
+ if(mode==='launch'){launchStep(dt);return}
  if(mode!='run')return
  t+=dt
  if(rage&&floor(t*7)!==floor((t-dt)*7))tone([147,220,294,440,330,294,220,330][floor(t*7)%8],.085)
  rage=max(0,rage-dt);bonusTime=max(0,bonusTime-dt)
  if(!rage&&ground&&tier){hold-=dt;if(hold<=0){tier--;hold=1.5}}
  boost=max(0,boost-dt);flash=max(0,flash-dt);shake*=exp(-10*dt)
- lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16
+ lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16*(ground?1:airScale)
  updateBoards(dt)
  let board=boardAt(x),hill=slope(x),throttle=gas||keys.Space
  if(lap){loopRide(dt,throttle);return}
  let extra=pump(dt,hill,board)
- let acc=ground?((throttle?112+13*tier-.67*v:-34-.2*v)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
+ let acc=ground?((throttle?201.6+16*tier-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
  if(boost&&throttle&&ground)acc+=72
  if(rage&&throttle)acc=max(acc,(cap()-v)*3)
  pumpGrace=max(0,pumpGrace-dt)
- if(!throttle&&!pumpGrace){boost=0;acc=ground?acc-48:-39}
+ if(!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
@@ -341,39 +379,43 @@ function step(dt){
   lap=ring;theta=0;trail=[];x=ring.z;loopRide(dt,throttle);return
  }
  let ramp=lips.find(b=>ox<=b&&x>b)
- let crest=((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-330&&vy-v*Math.tan(target)>3.1
+ let crest=((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-550&&vy-v*Math.tan(target)>3.1
  if(ground&&(ramp||crest)){
-  ground=false;flight=ramp||0;air=0;startAngle=a
+  airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
   if(!ramp)vy=min(vy,56)
   if(ramp){
    y=height(ramp)
    if(springs.includes(ramp)){
-    launched=t;vy=min(259,59000/max(120,v));kick=1;say("spring");tone(1040,.2)
+    launched=t;vy=min(259,59000/clamp(v,120,315));kick=1;say("spring");tone(1040,.2)
    }else if(board){
     let load=board.angle*105+board.omega*9-lean*86
     let resistance=board.gap>200?48+(board.gap-200)*.26:board.gap>150?30:20
-    vy=clamp(v*.76+load-resistance,8,min(205,30000/max(v,120)))
+    // High-speed launches must leave room to touch down before the next obstacle.
+    let runway=(board.gap+205)/clamp(v,120,315)
+    let ceiling=110*runway-y/runway
+    vy=min(205,max(45,ceiling),max(8,min(170,v)*.72+load-resistance))
    }else if(ramp===2630)vy=12-lean*32
    else{
     let reach=ramp===1290?30900:ramp===3540?39000:ramp===6000?31800:30000
-    vy=min(204,reach/max(v,140),v*1.26)-lean*32
+    let runway=(ramp===3540?490:415)/clamp(v,140,315)
+    vy=min(110*runway-y/runway,min(204,reach/clamp(v,140,315),v*1.26)-lean*32)
    }
    if(board){splash+=.31+abs(board.omega)*.18;rate+=board.omega*1.3}
    tone(380,.12)
   }
-  spin=0
+  vy*=airScale;spin=0
  }
  if(!ground){
-  air+=dt;vy-=220*dt;y+=vy*dt
+  air+=dt;vy-=220*airScale**2*dt;y+=vy*dt
   // Full deflection spins the bike. Release brakes rotation toward the nearest upright angle.
   let turn=abs(lean)>.12?-lean*(air>.82?9.3:7.9):-wrap(a)*3.7
-  spin+=(turn-spin)*dt*14;a+=spin*dt
+  spin+=(turn*airScale-spin)*dt*14*airScale;a+=spin*dt
   let headX=x-25*sin(a),headY=y+25+24*cos(a)
   if((h< -200&&y<=-45)||(h>=-200&&height(ox)<-200&&y<h-7)){fail('落水');return}
   if(cos(a)<-.3&&headY-13<=height(headX)){fail('翻车');return}
   if(h> -200&&y<=h&&(!ramp||vy<=0)){
    if(abs(wrap(a-target))>1.32){fail('翻车');return}
-   if(air>.16)land(target,v*Math.tan(target)-vy)
+   if(air>.16)land(target,(v*Math.tan(target)-vy)/airScale)
    ground=true
   }
  }
@@ -545,14 +587,14 @@ function intro(){
  }
  for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
  c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('满 连 暴 走',0,39,13,white)
+ label('弹 射 起 步',0,39,13,white)
  c.restore()
 }
 const mint='#72ffe0'
 function predict(){
  let q=y,w=vy,z=x,speed=v
  for(let i=0;i<125;i++){
-  speed-=(gas||keys.Space?3:39)/60;z+=speed/60;w-=220/60;q+=w/60
+  speed=max(0,speed+(gas||keys.Space?(rage?max(-3,(topSpeed-speed)*3):-3):-coastAir)/60);z+=speed/60;w-=220*airScale**2/60;q+=w/60
   let h=height(z)
   if(h> -200&&q<=h)return [z,h,slope(z),q<h-8]
   if(h< -200&&q< -45)return [z,-45,0,true]
@@ -655,7 +697,7 @@ function orderHUD(){
   let color=fireColor()
   c.strokeStyle=color;c.lineWidth=4;c.strokeRect(2,2,W-4,H-4)
   label('暴走  '+rage.toFixed(1)+'s',W/2,mobile?129:18,13,color,2)
- }else if(tier===8)label('再翻一圈触发暴走',W/2,mobile?129:18,10,gold,1.8)
+ }else if(tier===8)label('满连 · 极速巡航',W/2,mobile?129:18,10,gold,1.8)
 }
 function receipt(){
  const cx=W/2,cy=H/2,done=mode==='done',w=min(268,W-12),col=done?mint:'#ff966c'
@@ -850,7 +892,15 @@ function render(){
  p.save()
  if(!ground){p.translate(bx,base-y-25);p.rotate(-a);p.translate(-bx,-base+y+25)}
  else if(!lap)p.translate(0,-13*abs(sin(a-slope(x))))
- bike(bx,base-y,ground?a:0);p.restore()
+ if(mode==='launch'){
+  let u=launchTime/launchDuration
+  for(let i=0;i<14;i++){
+   let q=(i/14+clock*2)%1
+   r(bx-22-q*55*u,base-4-q*rand(i)*22,2+u*7,2,i%2?gold:white)
+  }
+  p.translate(sin(clock*80)*u,cos(clock*72)*u)
+ }
+ bike(bx,base-y,mode==='launch'?launchTime*.095:ground?a:0);p.restore()
  rush(bx,base);p.restore();W=width;H=tall
 
  c.clearRect(0,0,W,H);c.drawImage(layer,0,0)
@@ -861,8 +911,10 @@ function render(){
  p.clearRect(0,0,W,H);let z=round(mid)-75
  panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
  for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
- c.drawImage(layer,0,0);label('按住加速',mid+12,B-1,18,ink)
- label('满 8 连再空翻   ·   触发暴走',mid,B+35,10,white,1)
+ c.drawImage(layer,0,0);label('按住蓄力',mid+12,B-1,18,ink)
+ label('倒数结束自动弹射   ·   8 连自动暴走',mid,B+35,10,white,1)
+ }else if(mode==='launch'){
+ launchPanel(mid,B)
  }else if(mode=='run'){
  guidance(bx,base)
  meter(mid,B)
@@ -876,13 +928,13 @@ function render(){
  }else receipt()
 }
 function press(){
- if(mode=="failed"||mode=="done"){reset();mode="run";return true}
+ if(mode=="failed"||mode=="done")reset()
  if(mode=='pause'){mode=t?'run':'ready';return}
- if(mode=='ready'){mode='run';tone(480)}
+ if(mode=='ready'){mode='launch';launchTime=0;tone(480)}
  return true
 }
 function release(){gas=false;drag=0;pointer=null}
-function pause(){if(mode=='run'||mode=='pause'){mode=mode=='run'?'pause':t?'run':'ready';release();keys={}}}
+function pause(){if(mode==='launch'){release();reset();return}if(mode=='run'||mode=='pause'){mode=mode=='run'?'pause':t?'run':'ready';release();keys={}}}
 function sound(){if(!ac&&window.AudioContext)ac=new AudioContext();if(ac?.state=='suspended')ac.resume()}
 canvas.onpointerdown=e=>{
  sound()
@@ -898,7 +950,7 @@ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(poi
 oncontextmenu=e=>e.preventDefault()
 onkeydown=e=>{if(e.repeat)return;sound();if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
 onkeyup=e=>keys[e.code]=false
-onblur=()=>{if(mode=='run')pause();motor()}
+onblur=()=>{if(mode=='run'||mode=='launch')pause();motor()}
 let last=performance.now(),buffer=0
 function frame(now){motor();let dt=min(.08,(now-last)/1000);last=now;buffer+=dt;if(mode!='pause')clock+=dt;while(buffer>=1/120){step(1/120);buffer-=1/120}render();requestAnimationFrame(frame)}
 requestAnimationFrame(frame)
