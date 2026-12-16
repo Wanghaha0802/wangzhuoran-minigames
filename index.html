@@ -72,6 +72,7 @@ function result(){
   quote=pick(failure==='落水'?'water':'crash')
   let f=boards.find(f=>x>=f.lip&&x<f.join+180)
   goal=failure==='落水'?(f?.beam?'离板后松前倾，保持油门':'提前后倾，带更多速度起跳'):'落地前松开方向，让车轮先着地'
+  if(tipCause)goal=tipCause
   if(failure==='撞梁'){quote='这杯奶茶差点送到楼上。';goal='上板控速，过支点前倾，离板回正'}
   if(failure==='越过踏板'){quote='闸门没开，你倒先到了。';goal='提早刹车，落到绿色踏板上'}
  }else{
@@ -142,6 +143,19 @@ function syncFingers(){
  if(dual)drag=Number(held.includes(1))-Number(held.includes(0))
 }
 function release(){fingers.clear();gas=brake=false;drag=0;pointer=null}
+// The front and rear contact patches unload in opposite directions.
+// pitch is chassis lift relative to the local surface, positive nose-up.
+function weightTransfer(dt,hill,board,throttle){
+ if(board){pitch=pitchRate=0;return}
+ let speed=clamp((v-100)/170,0,1.4),rise=max(0,sin(hill)),drop=max(0,-sin(hill))
+ let drive=throttle?1:0,brakingForce=braking()?1:0
+ let load=speed*(x<620?.74:1)*(rise*(.42+drive*1.95)-drop*(.40+brakingForce*2.55+max(0,lean)*.65))
+ // Leave some travel for the rider to counter a high-speed pitch-up.
+ let target=load-lean*(.26+abs(load)*(load*lean>0?.58:.28))
+ pitchRate+=dt*(66*(target-pitch)-12*pitchRate)
+ pitch+=pitchRate*dt
+}
+function bridgeFlight(){return boards.some(f=>flight===f.lip)}
 function airControl(dt,h,target){
  const stick=steering(),dir=abs(stick)>.1?stick:0
  let clearance=y-h
@@ -150,7 +164,13 @@ function airControl(dt,h,target){
  let turn=dir?-dir*(6.4+turnTime*6)*(fleet.selected===2?1.12:1):0
  if(!dir){
   let assist=vy<0&&clearance<max(40,-vy*.23)&&h>-150
-  turn=-wrap(a-(assist?target:0))*(assist?4.3:2.85)
+  if(bridgeFlight())turn=-wrap(a-(assist?target:0))*(assist?4.3:2.85)
+  else{
+   // Rear-wheel torque persists in flight. Closing the throttle lets the bike settle.
+   const power=(gas||keys.Space)&&!braking(),speed=clamp(v/270,.4,1.45)
+   let torque=braking()?-2.7:power?speed*1.66:0
+   turn=torque-wrap(a-(assist?target:0))*(power?.98:assist?3.45:2.25)
+  }
  }
  spin+=(turn*airScale-spin)*min(1,dt*airScale*(reverse?62:dir?22:34))
  a+=spin*dt
@@ -209,7 +229,8 @@ function breakChain(){
  tier=max(0,tier-2);hold=tier?6:0
  rage=bonusTime=boost=pumpGrace=charge=0
 }
-function resetRide(){slip=0;grip=1;restart8();release();energy=turnTime=shock=rear=ring=0
+let pitch=0,pitchRate=0,tipCause=''
+function resetRide(){pitch=pitchRate=0;tipCause='' ;slip=0;grip=1;restart8();release();energy=turnTime=shock=rear=ring=0
  tier=hold=bonus=bonusTime=0;lastWheel=-300
 
  pumpGrace=charge=kick=wheel=freeLift=liftV=rumble=0
@@ -369,13 +390,16 @@ function course(seed){
  waves(7120,7410,pick([1,2]),30,58)
  ramp(7570,pad4,0,91)
  spline([[pad4,91],[7850,-between(20,48)],[8050,0]])
- waves(8890,9140,1,28,63)
+ waves(8890,9140,1,48,78)
  spline([[9264,0],[9390,-between(32,60)],[9540,0]])
  bowls.push(9390)
  spline([[10460,0],[10610,between(43,70)],[10830,-32]])
  segment(10830,10980,u=>-32+3*sin(PI*6*u)**2)
  roll(10980,11145,-32,0)
  waves(11880,12280,pick([1,2]),28,52)
+ // Replace the final straight with a reverse slope and a short landing.
+ spline([[11650,0],[11720,-29],[11805,43],[11880,0]])
+ bowls.push(11720)
  bumps=[[3010,105,between(10,17)],[7430,128,between(12,23)],[9140,124,between(12,21)]]
  for(let [b,w,h] of bumps)segment(b,b+w,u=>h*sin(PI*u)**2)
  // Keep an approach and a separate landing shelf clear on either side of every crossing.
@@ -507,6 +531,7 @@ function step(dt){
   slip=clamp(slip+dt*(skid>slip?(skid-slip)*11:-(throttle||braking()?1.12:3.5)),0,1)
   grip=clamp((1-pace*(1.13-slick))*(1-slip*.64),.28,1)
  }else{grip=1;slip=max(0,slip-dt*2)}
+ if(ground)weightTransfer(dt,hill,board,throttle)
  let extra=pump(dt,hill,board)
  let acc=ground?((throttle?201.6+16*tier-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
  if(ground&&throttle&&fleet.selected===3)acc+=24
@@ -522,11 +547,12 @@ function step(dt){
  x+=v*dt
  let h=height(x),target=slope(x)
  let ramp=lips.find(b=>ox<=b&&x>b)
- let crest=(x<10440||x>11150)&&((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34+(1-grip)*.45&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-550&&vy-v*Math.tan(target)>2.8*grip
+ let crest=lean<.34+(1-grip)*.45&&!board&&ground&&!ramp&&v>100&&vy>0&&vy-v*Math.tan(target)>2.8*grip
+  && !lips.some(z=>z>x&&z-x<100) && !(x>10800&&x<11000)
  if(!ground&&fans.includes(ramp)&&y<164){fanHits++;vy=max(vy,50*airScale);kick=.7;tone(290,.26);feedback("气流接力！",mint,2)}
  if(ground&&(ramp||crest)){
   turnTime=0;airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
-  if(!ramp)vy=min(vy,56)
+  if(!ramp)vy=min(vy,42+max(0,pitch)*26)
   if(ramp){
    y=height(ramp)
    if(fans.includes(ramp)){
@@ -554,7 +580,7 @@ function step(dt){
    if(board){splash+=.31+abs(board.omega)*.18;rate+=board.omega*1.3}
    tone(380,.12)
   }
-  vy*=airScale;spin=0
+  vy*=airScale;spin=board?0:clamp(pitchRate,-3,3);pitch=pitchRate=0
  }
  if(!ground){
   air+=dt;vy+=(lift(x,y,v)-220-(steering()>.55?65:0))*airScale**2*dt;y+=vy*dt
@@ -567,16 +593,23 @@ function step(dt){
   if((h< -200&&y<=-45)||(h>=-200&&height(ox)<-200&&y<h-7)){fail('落水');return}
   if(cos(a)<-.3&&headY-13<=height(headX)){fail('翻车');return}
   if(h> -200&&y<=h&&(!ramp||vy<=0)){
-   if(abs(wrap(a-target))>1.14){fail('翻车');return}
+   if(abs(wrap(a-target))>1.14){tipCause=wrap(a-target)>0?"车头过高，空中收油或点前倾":"车头过低，落地前点后倾";fail('翻车');return}
    const plate=boards.find(f=>f.plate&&x>=f.join&&x<=f.join+f.plate)
    if(plate&&!plate.open){plate.open=true;tone(980,.2)}
+   if(air>.16&&!bridgeFlight()){
+    pitch=wrap(a-target)*.47;pitchRate=clamp(spin,-3,3)
+   }
    if(air>.16)land(target,(v*Math.tan(target)-vy)/airScale)
    ground=true
   }
  }
  if(ground){
-  flight=null;air=0;y=h;vy=v*Math.tan(target);let pose=target-lean*(pressing?.13:.56)+clamp(acc*.00045,-.15,.12)+rear*.85
+  flight=null;air=0;y=h;vy=v*Math.tan(target);let pose=target-lean*(board?.56:pressing?.06:.27)+pitch+clamp(acc*.00045,-.15,.12)+rear*.85
   a=pose+wrap(a-pose)*max(0,1-dt*(20+24*grip-11*slip));spin=0
+  if(!board&&v>95&&(abs(a-target)>1.27||abs(a)>1.7)){
+   tipCause=a>0?'车头抬太高，上坡前倾或松油':'下坡少捏刹车，后倾稳住车尾'
+   fail('翻车');return
+  }
   if(ox<10980&&x>=10980){
    cleanCoast=coastTime>=.24
    if(cleanCoast){
@@ -758,7 +791,7 @@ function intro(){
  }
  for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
  c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('断 桥 极 限',0,39,13,white)
+ label('全 程 控 车',0,39,13,white)
  c.restore()
 }
 const mint='#72ffe0'
@@ -978,7 +1011,15 @@ function trackFX(base,bx){
 function guidance(bx,base){
  let f=boards.find(f=>x>=f.lip-520&&x<(f.plate?f.join+f.plate:f.join)&&!f.open)
  let msg='',color=white
- if(f){
+ let look=clamp(v*.48,50,160)
+ let steep=ground&&!f&&v>165&&[.25,.50,.75,1].some(k=>slope(x+k*look)>.51)
+ if(ground&&abs(pitch)>.42&&!boardAt(x)){
+
+  msg=pitch>0?'压车头 · 前倾':'抬车头 · 后倾';color='#ff9465'
+ }else if(steep&&lean<.25&&pitch>=0){msg='陡坡 · 前倾压头';color=gold}
+ else if(!ground&&!bridgeFlight()&&abs(wrap(a))>.56&&abs(spin)<4){
+  msg=wrap(a)>0?'收油 · 压车头':'点后倾';color=gold
+ }else if(f){
   let km=round(v*.36)
   if(x<f.lip){
    let [low,high]=f.beam?[83,93]:f.plate?(f.plate>120?[63,71]:[76,81]):[60,160]
@@ -1177,7 +1218,11 @@ function render(){
  }
  p.save()
  if(!ground){p.translate(bx,base-y-25);p.rotate(-a);p.translate(-bx,-base+y+25)}
- else p.translate(0,-13*abs(sin(a-slope(x))))
+ else{
+  // Rotate about the loaded wheel on steep terrain.
+  let angle=slope(x),lift=16*abs(sin(a-angle))
+  p.translate(-lift*sin(angle),-lift*cos(angle))
+ }
  if(ground&&shock){p.translate(bx,base-y);p.scale(1,1-.11*sin(PI*shock));p.translate(-bx,-base+y)}
  if(mode==='launch'){
   let u=launchPower
@@ -1201,7 +1246,7 @@ function render(){
  panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
  for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
  c.drawImage(layer,0,0);label('按住蓄力',mid+12,B-1,18,ink)
- label('低梁前倾  ·  落上绿板开闸',mid,B+35,10,white,1)
+ label('上坡前倾  ·  腾空收油  ·  顺坡落地',mid,B+35,10,white,1)
  schemeButton()
  if(garage)showroom()
  }else if(mode==='launch'){
@@ -1215,7 +1260,7 @@ function render(){
  c.fillStyle='#211731bb';c.fillRect(0,0,W,H)
  label('已暂停',mid,H/2-57,27,gold,3)
  label(dual?'左手控倾角 · 右手油门刹车':'左右滑动倾斜 · 点按刹车减速',mid,H/2-22,12,white)
- label(mobile?'松方向回正 · 反向急停':'空格油门  A / D 倾斜  S 刹车  F 氮气',mid,H/2-4,10,white)
+ label(mobile?'空中给油抬头 · 收油回正':'空格油门  A / D 倾斜  S 刹车  F 氮气',mid,H/2-4,10,white)
  schemeButton()
  label('点击继续',mid,H/2+57,16,gold,2)
  label('重新开始',mid,H/2+98,12,white,1)
