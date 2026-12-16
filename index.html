@@ -22,22 +22,113 @@ function label(str,x,y,size,col=white,border=0,align='center',font='Arial,"Noto 
 }
 let mode,t,x,v,y,vy,a,spin,lean,drag,gas,ground,wave,rate,splash,loss,drops,clock=0,mute=false,ac,keys={},pointer,startX
 let failure,startAngle,flight,air,boost,banner,accent,flash,shake
-const end=10700,limit=55
+// Loop travel is measured along the rail. The camera follows the tyre contact.
+const hoops=[{z:1150,r:81},{z:10930,r:100}]
+const springs=[2850,5318,11280]
+let lap,theta,loops,fell,rage,flips,peak,topTier,escaped,nextPearl,dialog,until,ten,quote,award,goal,newPB,launched,wasWild,attempt=0
+let best={},unlocked=false
+try{best=JSON.parse(localStorage.getItem('tea-rush-8'))||{}}catch{}
+function restart8(){
+ lap=null;theta=loops=rage=flips=peak=topTier=nextPearl=until=0
+ escaped=[];ten=wasWild=fell=false;launched=-1;dialog='';attempt++
+}
+const lines={
+ spill:['哥，这是奶茶还是奶盖？','杯子挺满的，满是空气。','我点的少冰，没说少茶啊。','吸管够长吗？我有点担心。','你这一路在给柏油路浇水？'],
+ pearl:['您点的珍珠已提前送达。','刚才那颗，算自提吗？','珍珠到站了，我家还没到。','珍珠说它想单飞。'],
+ flip:['翻得好！下次带上我的奶茶。','我点的是珍珠，没点杂技。','你倒是落地了，我的茶呢？','这一圈，算你摇匀了。'],
+ slam:['这一下，隔着屏幕都听见了。','你刹车靠地球啊？','好消息，冰块全碎了。'],
+ hot:['车是限量版，茶也快限量了。','你赶的是哪一趟火箭？','速度五星，杯盖申请离职。'],
+ last:['给最后这颗留条活路！','独苗，别翻了！'],
+ spring:['弹这么高，顺便送到八楼吧。','你走空运，运费还是两块吧？'],
+ water:['我点的是少冰，不是加海水。','导航说过桥，没说游过去。','鱼给了五星，我没收到。'],
+ crash:['车轮朝天也能配送？','这一跤，外卖箱先签收了。','下次试试让轮子先落地。'],
+ slow:['转一半就下班了？','这圈先欠着，油门别松。']
+}
+function pick(k){let list=lines[k];return list[(attempt+floor(x/91))%list.length]}
+function say(k,urgent=false){
+ if(t<until&&(!urgent||dialog?.startsWith('距离超时')))return
+ dialog=lines[k]?pick(k):k;until=t+2.65
+}
+function updateOrder(dt){
+ peak=max(peak,round(v*.36));topTier=max(topTier,tier)
+ if(!ten&&t>=limit-10){ten=true;say('距离超时还有 10 秒，距离失业还有半杯。',true)}
+ if(t>=nextPearl&&pearls.length>1){
+  let upside=invertedTea(),event=upside>.53||splash>1.03
+  if(event){
+   let b=pearls.reduce((l,r)=>l.z<r.z?l:r)
+   pearls.splice(pearls.indexOf(b),1)
+   let side=spin>0?-1:spin<0?1:wave>0?-1:1
+   escaped.push({u:b.u,z:max(2,b.z),du:side*(60+rand(t)*32),dz:-132-b.z*2.5})
+   nextPearl=t+.72;tone(1210,.07)
+   if(pearls.length===1)say('last',!ten||t>limit-7)
+   else say(pearls.length===9?'您点的珍珠已提前送达。':'pearl')
+  }
+ }
+ for(let b of escaped){b.dz+=410*dt;b.u+=b.du*dt;b.z+=b.dz*dt}
+ escaped=escaped.filter(b=>b.z<100&&abs(b.u)<135)
+}
+function result(){
+ let win=mode==='done',late=t>limit,spilled=round(loss*100)
+ if(!win){
+  award=failure==='落水'?'海底配送员':failure==='失速'?'半圈体验官':'倒立骑手'
+  quote=pick(failure==='落水'?'water':failure==='失速'?'slow':'crash')
+  goal=failure==='失速'?'回环前蓄速，进环按住油门':failure==='落水'?'上板后向左滑，离板后回正':'落地前松手，让车轮先着地'
+ }else{
+  award=pearls.length===1?'独珠幸存者':spilled>=90?'空杯速递':!late&&spilled<20?'金牌骑手':flips>=7?'杂技大师':late?'奶茶都凉了':wasWild?'暴走骑手':t<limit-15?'极速车神':'准点骑手'
+  quote=pearls.length===1?['这颗珍珠我得供起来。','就一颗？我还得切开分着吃。','这颗珍珠是全村的希望。'][attempt%3]:spilled>=50?pick('spill'):late?'这杯是昨天点的吗？':spilled<10?'满杯到手，这回真给五星。':'好险，吸管还够得着。'
+  goal=late?'下局挑战 · 提前 '+Math.ceil(t-limit)+' 秒送到':spilled>10?'下局挑战 · 少洒 '+min(10,spilled)+'%':!wasWild?'下局挑战 · 触发一次暴走':'下局挑战 · 再快 1 秒'
+ }
+ best.titles=best.titles||[]
+ unlocked=!best.titles.includes(award)
+ if(unlocked)best.titles.push(award)
+ let better=win&&(!best.time||t<best.time),clean=win&&(best.loss==null||loss<best.loss)
+ newPB=better?'最快送达！':clean?'保杯新纪录！':peak>(best.peak||0)?'极速新纪录！':''
+ if(better)best.time=t
+ if(clean)best.loss=loss
+ best.peak=max(peak,best.peak||0);best.flips=max(flips,best.flips||0)
+ try{localStorage.setItem('tea-rush-8',JSON.stringify(best))}catch{}
+}
+function loopRide(dt,throttle){
+ let {r:R,z}=lap
+ if(fell){
+  vy-=260*dt;y+=vy*dt;a+=spin*dt
+  if(y<=42)fail('失速')
+  return
+ }
+ let acc=(throttle?95+.09*v:-78)-v*.32-112*sin(theta)
+ v=clamp(v+acc*dt,0,cap())
+ theta+=v*dt/R
+ x=z+R*sin(theta);y=R*(1-cos(theta));a=theta;spin=v/R
+ if(v*v/R+112*cos(theta)<0||(v<8&&theta>.3)){
+  fell=true;vy=v*cos(theta-PI/2);spin=3.4;return
+ }
+ if(theta>=2*PI){
+  x=z+.1;y=a=vy=spin=0;lap=null;loops++;trick('大回环',2,46)
+  feedback('回环成功  ×'+tier,fireColor(),2)
+ }
+ juice(dt);teaStep(dt,acc)
+}
+
+const end=12400,limit=69
 let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,saveAt,fast,freeLift,liftV,pearls,rumble
 let tier,hold,bonus,bonusTime,moveName,lastWheel
-const cap=()=>310+15*tier
-function fireColor(){return tier>=7?'#ff79c9':tier>=4?'#ffb43c':mint}
+const cap=()=>rage>0?555.55:310+15*tier
+function fireColor(){if(rage)return "hsl("+round(clock*260%360)+" 100% 73%)";return tier>=7?'#ff79c9':tier>=4?'#ffb43c':mint}
 function trick(name,points,impulse){
  let old=v
+ if(rage>0)rage=min(8,rage+1)
+ else if(tier===8&&name.includes("空翻")){
+  rage=5;wasWild=true;v=cap();say('hot',true);tone(1500,.3)
+ }
  tier=min(8,tier+points);hold=6;moveName=name
  burst(impulse+tier*4)
  bonus=round(v*.36)-round(old*.36);bonusTime=1.05
  tone(440+tier*83,.18)
 }
 function breakChain(){
- tier=hold=bonusTime=boost=pumpGrace=charge=0
+ rage=tier=hold=bonusTime=boost=pumpGrace=charge=0
 }
-function resetRide(){
+function resetRide(){restart8();
  tier=hold=bonus=bonusTime=0;lastWheel=-300
 
  pumpGrace=charge=kick=wheel=freeLift=liftV=rumble=0
@@ -65,28 +156,29 @@ function pump(dt,hill,board){
 function juice(dt){
  kick*=exp(-4*dt);rumble*=exp(-5*dt)
  let speed=clamp((v-45)/230,0,1)
- let aim=1.12-.21*speed-.12*clamp((v-235)/170,0,1)-.08*kick-(boost?.035:0)
+ let aim=lap?.86:1.12-.21*speed-.12*clamp((v-235)/170,0,1)-.08*kick-(boost?.035:0)
+ if(rage)aim-=.085
  cam+=(aim-cam)*(1-exp(-dt*(kick>.5?12:4)))
  if(v>235&&!fast){fast=true;if(flash<.12)feedback('极速突破！',gold,1)}
  if(v<195)fast=false
- if(ground&&lean<-.76&&v>75){
+ if(!lap&&ground&&lean<-.76&&v>75){
   wheel+=dt
   if(wheel>=.48&&wheel-dt<.48&&x-lastWheel>300){lastWheel=x;trick('独轮',1,21);feedback('独轮狂飙！',gold,1);tone(740)}
  }else wheel=0
  if(!ground&&vy<0&&abs(wrap(a))>1.5&&y-height(x)<56&&height(x)>-200)saveAt=t
  if((boost||v>220)&&(!trail.length||t-trail[0].t>.042))trail.unshift({x,y,a,t,ground})
  while(trail.length&&t-trail[trail.length-1].t>.16)trail.pop()
- if(loss>.72&&!warning){warning=1;tone(170,.24)}
+ if(loss>.70&&!warning){say('哥，这是奶茶还是奶盖？',true);warning=1;tone(170,.24)}
 }
-function invertedTea(){return ground?0:max(0,-cos(a))*min(1,abs(spin)/5+.35)}
+function invertedTea(){return ground&&!lap?0:max(0,-cos(a))*min(1,abs(spin)/5+.35)}
 function floatTea(dt,acc){
  let upside=max(0,-cos(a))
- let aim=ground?0:min(17,air*26+upside*9)
- liftV+=((aim-freeLift)*95-liftV*10)*dt
- freeLift=clamp(freeLift+liftV*dt,0,18)
+ let aim=ground&&!lap?0:min(10+upside*(4+loss*40),air*38+upside*55)
+ liftV+=((aim-freeLift)*160-liftV*18)*dt
+ freeLift=clamp(freeLift+liftV*dt,0,48)
  for(let [i,b] of pearls.entries()){
   b.du+=(-acc*.44-wave*92+(i%5*6-12-b.u)*6-b.du*4)*dt
-  b.dz+=((ground?230:-46-upside*115)+sin(i+clock*3)*18-b.dz*2.8)*dt
+  b.dz+=((ground&&!lap?230:-55-upside*180)+sin(i+clock*3)*18-b.dz*2.8)*dt
   b.u+=b.du*dt;b.z+=b.dz*dt
   for(let j=0;j<i;j++){
    let o=pearls[j],dx=b.u-o.u,dz=b.z-o.z,d=Math.hypot(dx,dz)||.01
@@ -109,7 +201,7 @@ function motor(){
   src.connect(band).connect(wind).connect(ac.destination);engine.start();src.start()
   audioRig={engine,gain,wind,band}
  }
- let {engine,gain,wind,band}=audioRig,u=v/430,on=mode=='run'&&!mute?1:0
+ let {engine,gain,wind,band}=audioRig,u=v/555,on=mode=='run'&&!mute?1:0
  const set=(param,val)=>param.setTargetAtTime(val,ac.currentTime,.06)
  set(engine.frequency,64+285*u+(boost?38:0)+6*sin(clock*14))
  set(gain.gain,on*u*((gas||keys.Space)?.054:.017))
@@ -119,9 +211,9 @@ function motor(){
 
 function reset(){resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
 function tone(freq,len=.09){if(mute||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=freq;g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+len);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+len)}
-const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'搓板路'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'终极飞跃']]
+const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'弹簧码头'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'跨海终跳'],[10700,'月光回环'],[11200,'弹射直道']]
 const jumps=[[1990,139,62,112,34,-.3],[4690,160,77,195,43,-.32],[6720,140,60,213,40,-.4],[8430,135,64,238,48,-.4],[9980,150,70,272,51,-.45]]
-const bumps=[[2850,110,12],[3010,105,14],[7430,128,23],[9140,124,20]]
+const bumps=[[3010,105,14],[7430,128,23],[9140,124,20]]
 // Sample a continuous height profile once. Only the channels have no floor.
 const terrain=new Float32Array(end+1000)
 function segment(start,stop,fn){
@@ -150,13 +242,14 @@ segment(7570,7730,u=>91*u*u);roll(7730,7850,91,-46);roll(7850,8050,-46,0)
 roll(8860,8980,0,54);roll(8980,9140,54,0)
 roll(9264,9390,0,-57);roll(9390,9540,-57,0)
 roll(10440,10560,0,16);roll(10560,10680,16,0)
+roll(11820,12000,0,47);roll(12000,12200,47,0)
 for(let [b,l,h,g,d,k] of jumps){
  segment(b-l,b,u=>h*u**1.65)
  segment(b+1,b+g-1,()=>-500)
  segment(b+g,b+g+180,u=>d*(1-u)**2)
 }
 const launchPads=[1290,3540,6000,7730]
-const lips=[...launchPads,2630,...jumps.map(j=>j[0])]
+const lips=[...springs,...launchPads,2630,...jumps.map(j=>j[0])]
 const boards=jumps.map(([lip,,,g],i)=>({
  start:[1660,4372,6380,8050,9540][i],lip,join:lip+g,gap:g,pivot:lip-90,
  angle:0,omega:0
@@ -195,7 +288,7 @@ function slope(z){
 }
 const wrap=q=>Math.atan2(sin(q),cos(q))
 function fail(reason){
- mode='failed';failure=reason;release();boost=0;keys={};tone(82,.45)
+ mode="failed";failure=reason;result();release();boost=0;keys={};tone(82,.45)
 }
 function feedback(msg,color,hit){
  banner=msg;accent=color;flash=.92;shake=hit
@@ -204,7 +297,7 @@ function land(target,impact){
  rumble=min(1,impact/210);splash+=rumble*.12;liftV=-140;for(let b of pearls)b.dz+=impact*.46
  let err=abs(wrap(a-target)),turns=round(a/(2*PI))
  if(turns&&abs(a-startAngle)>PI*1.5&&err<.55){
-  trick(abs(turns)*360+'°空翻',2*abs(turns),78+18*abs(turns));boost=1.75
+  flips+=abs(turns);say("flip");trick(abs(turns)*360+'°空翻',2*abs(turns),78+18*abs(turns));boost=1.75
   feedback((turns>0?'后空翻':'前空翻')+' '+360*abs(turns)+'°  ×'+tier,fireColor(),3)
   tone(760,.18);setTimeout(()=>tone(1140,.22),95);splash+=.06;rate*=.2;return
  }
@@ -218,35 +311,45 @@ function land(target,impact){
  }else if(err<.37){
   if(t-saveAt<.36)trick("救车",1,38);else v*=.91;splash+=.16;feedback(t-saveAt<.36?'极限救车！':'稳住了',gold,1);tone(330)
  }else{
-  breakChain();v*=err>.75?.34:.61
+  say("slam");breakChain();v*=err>.75?.34:.61
   splash+=min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
   feedback(a>target?'重摔！再前倾些':'重摔！再后倾些','#ff836e',5);tone(84,.27)
  }
 }
 function step(dt){
  if(mode!='run')return
- t+=dt;bonusTime=max(0,bonusTime-dt)
- if(ground&&tier){hold-=dt;if(hold<=0){tier--;hold=1.5}}
+ t+=dt
+ if(rage&&floor(t*7)!==floor((t-dt)*7))tone([147,220,294,440,330,294,220,330][floor(t*7)%8],.085)
+ rage=max(0,rage-dt);bonusTime=max(0,bonusTime-dt)
+ if(!rage&&ground&&tier){hold-=dt;if(hold<=0){tier--;hold=1.5}}
  boost=max(0,boost-dt);flash=max(0,flash-dt);shake*=exp(-10*dt)
  lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16
  updateBoards(dt)
  let board=boardAt(x),hill=slope(x),throttle=gas||keys.Space
+ if(lap){loopRide(dt,throttle);return}
  let extra=pump(dt,hill,board)
  let acc=ground?((throttle?112+13*tier-.67*v:-34-.2*v)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
  if(boost&&throttle&&ground)acc+=72
+ if(rage&&throttle)acc=max(acc,(cap()-v)*3)
  pumpGrace=max(0,pumpGrace-dt)
  if(!throttle&&!pumpGrace){boost=0;acc=ground?acc-48:-39}
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
+ let ring=hoops[loops]
+ if(ground&&ring&&x>=ring.z){
+  lap=ring;theta=0;trail=[];x=ring.z;loopRide(dt,throttle);return
+ }
  let ramp=lips.find(b=>ox<=b&&x>b)
- let crest=((x>1130&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-330&&vy-v*Math.tan(target)>3.1
+ let crest=((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-330&&vy-v*Math.tan(target)>3.1
  if(ground&&(ramp||crest)){
   ground=false;flight=ramp||0;air=0;startAngle=a
   if(!ramp)vy=min(vy,56)
   if(ramp){
    y=height(ramp)
-   if(board){
+   if(springs.includes(ramp)){
+    launched=t;vy=min(259,59000/max(120,v));kick=1;say("spring");tone(1040,.2)
+   }else if(board){
     let load=board.angle*105+board.omega*9-lean*86
     let resistance=board.gap>200?48+(board.gap-200)*.26:board.gap>150?30:20
     vy=clamp(v*.76+load-resistance,8,min(205,30000/max(v,120)))
@@ -277,22 +380,25 @@ function step(dt){
  if(ground){
   flight=null;air=0;y=h;vy=v*Math.tan(target);a=target-lean*(pressing?.13:.56)+acc*.00045;spin=0
   for(let [b,l] of bumps)if(ox<b+l*.5&&x>=b+l*.5&&v>158){
-   splash+=.94;breakChain();v*=.52;feedback('颠簸！提前收油','#ff9677',4);tone(110)
+   splash+=.94;say("slam");breakChain();v*=.52;feedback('颠簸！提前收油','#ff9677',4);tone(110)
   }
  }
  if(board&&ground&&abs(x-board.pivot)<90)rate-=board.omega*dt*9
- juice(dt);floatTea(dt,acc)
+ juice(dt);teaStep(dt,acc)
+}
+function teaStep(dt,acc){
+ updateOrder(dt);floatTea(dt,acc)
  let force=clamp(acc,-80,80)*.0024+sin(a)*.34-lean*.035
  rate+=((force-wave)*82-rate*5)*dt;wave+=rate*dt;splash*=exp(-5*dt)
  // An inverted cup spills even when angular momentum carries the rider through a clean flip.
  let inversion=invertedTea()
- let over=abs(wave)+splash+inversion*.65+freeLift*.004-.25-loss*.75
+ let over=(rage?.14:0)+abs(wave)+splash+inversion*.65+freeLift*.004-.25-loss*.75
  if(over>0){
- loss=min(1,loss+over*dt*1.1)
+ loss=min(1,loss+over*dt*(1.02-.44*loss))
  if(drops.length<35&&Math.random()<over*5)drops.push({s:inversion>.35?(Math.random()>.5?1:-1):wave>0?-1:1,u:0,k:Math.random()})
  }
  for(let d of drops)d.u+=dt;drops=drops.filter(d=>d.u<.48)
- if(x>=end&&ground){mode='done';gas=false;tone(660,.3);setTimeout(()=>tone(880,.4),140)}
+ if(x>=end&&ground){mode='done';result();gas=false;tone(660,.3);setTimeout(()=>tone(880,.4),140)}
 }
 function sky(base){
  let horizon=base-48,sun=W*.67,sy=horizon-40
@@ -394,28 +500,31 @@ function bike(X,Y,angle){
 function cup(X,Y){
  p.save();p.translate(round(X),round(Y))
  let surge=splash+invertedTea()*.65,danger=abs(wave)+surge>.20+loss*.75,fill=1-loss,level=13+loss*40,w=mode=='ready'?sin(clock*2)*.036:wave
+ let alarm=fill<.3&&sin(clock*9)>0
+ if(alarm){oval(0,25,29,36,'#ff282a66')}
  for(let j=0;j<=54;j++){
  let d=round(21-j*.1)
  r(-d-2,j,d*2+5,1,ink);r(-d,j,d*2+1,1,'#fffbecbb')
  }
  r(-16,55,33,2,ink)
  for(let i=-21;i<=21;i++){
- let lift=min(freeLift,level-3),top=level-lift+w*i*2.45+sin(i*.24+clock*5)*(.6+abs(w)*6)+cos(i*.15)*rate*1.3-surge*52*(i/21)**2
- let bottom=min(52-round(lift*(.93+.12*cos(i*.23))),round((21.5-abs(i))*10))
- for(let j=max(1,round(top));j<=bottom;j++)r(i,j,1,1,j<top+2?'#fff2bf':j<top+5?'#ffd788':j>44?'#af533c':j>32?'#d97542':'#ef9b4f')
+ let lift=min(freeLift,level-2),top=level-lift+w*i*2.45*(1-.75*invertedTea())+sin(i*.24+clock*5)*(.6+abs(w)*6)+cos(i*.15)*rate*1.3-surge*52*(i/21)**2
+ let bottom=min(52-round(lift*(.98+.04*cos(i*.23))),round((21.5-abs(i))*10))
+ for(let j=max(1,round(top));fill>0&&j<=bottom;j++)r(i,j,1,1,j<top+2?'#fff2bf':j<top+5?'#ffd788':j>44?'#af533c':j>32?'#d97542':'#ef9b4f')
  }
  for(let b of pearls){oval(b.u,b.z,2,2,ink);r(b.u-1,b.z-1,1,1,'#ac7080')}
- line(-18,6,-15,33,white,2);line(18,9,16,22,white);panel(-24,-3,49,6,danger?red:white,1)
+ line(-18,6,-15,33,white,2);line(18,9,16,22,white);panel(-24,-3,49,6,alarm||danger?red:white,1)
+ for(let b of escaped){oval(b.u,b.z,3,3,ink);r(b.u-1,b.z-2,2,1,white)}
  for(let d of drops){let z=d.u;oval(d.s*(22+z*(20+d.k*35)),1-z*85+z*z*290,2,2,'#ffbd66')}
  p.restore()
- label(round(fill*100)+'%',X+W-(mobile?12:16)-33,Y+(mobile?12:16)+122,13,danger?gold:white,2,'center','monospace')
+ label(round(fill*100)+'%',X+W-(mobile?12:16)-33,Y+(mobile?12:16)+122,13,alarm?red:danger?gold:white,2,'center','monospace')
 }
 let timer;function hud(){
  let h=mobile?12:16,l=h,b=W-h-24
  panel(l,h,86,29,'#463253')
  oval(l+15,h+15,8,8,ink);oval(l+15,h+15,6,6,gold);r(l+13,h+5,5,2,gold);r(l+15,h+10,1,6,ink);r(l+15,h+15,4,1,ink)
  let sec=Math.ceil(max(0,limit-t))
- timer=()=>label(t>limit?'+'+(t-limit).toFixed(1):'00:'+String(sec).padStart(2,'0'),l+54,h+15,16,t>limit-5?'#ff8777':white,0,'center','monospace')
+ timer=()=>label(t>limit?'+'+(t-limit).toFixed(1):(sec>=60?'01:':'00:')+String(sec%60).padStart(2,'0'),l+54,h+15,16,t>limit-5?'#ff8777':white,0,'center','monospace')
  panel(l,h+34,86,12,ink);r(l+4,h+38,77,4,'#796183');r(l+4,h+38,2+75*min(1,x/end),4,gold)
  r(l+76,h+35,1,10,white);for(let i=0;i<4;i++)for(let j=0;j<3;j++)r(l+76+i*2,h+35+j*2,2,2,(i+j)%2?ink:white)
  for(let z of [b,b-30])panel(z,h,24,24,'#4b345d')
@@ -424,6 +533,7 @@ let timer;function hud(){
  let m=b-30;r(m+5,h+10,5,5,white);for(let i=0;i<5;i++)r(m+7+i,h+10-i,1,5+2*i,white)
  if(mute){line(m+14,h+10,m+18,h+14,red);line(m+14,h+14,m+18,h+10,red)}
  else{r(m+14,h+10,1,5,white);r(m+17,h+9,1,7,white);r(m+16,h+8,1,1,white);r(m+16,h+16,1,1,white)}
+ if(mode=="run")customer(mobile?W/2:W-h-91,mobile?29:h+60)
  p.save();p.translate(W-h-33,h+42);p.scale(1.18,1.18);cup(0,0);p.restore()
 }
 function intro(){
@@ -435,7 +545,7 @@ function intro(){
  }
  for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
  c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('极 速 连 击',0,39,13,white)
+ label('满 连 暴 走',0,39,13,white)
  c.restore()
 }
 const mint='#72ffe0'
@@ -483,8 +593,95 @@ function drawBoard(f,left,base){
  }
  p.restore()
 }
+function rides(left,base){
+ for(let f of hoops){
+  let X=f.z-left,Y=base-f.r
+  if(X< -f.r-25||X>W+f.r+25)continue
+  p.save();p.translate(round(X),round(Y))
+  for(let [offset,width,color] of [[6,18,ink],[6,13,'#66507b'],[1,2,mint],[11,3,'#ff6071']]){
+   p.beginPath();p.arc(0,0,f.r+offset,0,PI*2);p.strokeStyle=color;p.lineWidth=width;p.stroke()
+  }
+  for(let j=0;j<48;j++){
+   p.rotate(-PI/24)
+   if(j%4==0){
+    for(let k=0;k<2;k++){line(k*6-6,f.r+2,k*6-2,f.r+6,gold,2);line(k*6-6,f.r+10,k*6-2,f.r+6,gold,2)}
+   }else r(-3,f.r+5,6,2,(j+floor(14*clock))%6==0?gold:white)
+  }
+  p.restore()
+ }
+ for(let z of springs){
+  let X=z-left,Y=base-height(z)
+  if(X< -60||X>W+60)continue
+  let rise=t-launched<.42&&x>z&&x-z<260?round(19*sin(PI*(t-launched)/.42)):0
+  panel(X-27,Y,54,27,'#593255')
+  for(let sign of [-1,1]){
+   let u=X+sign*13
+   for(let j=0;j<5;j++)line(u+(-1)**j*8,Y+23-j*(4+rise/5),u-(-1)**j*8,Y+23-(j+1)*(4+rise/5),gold,2)
+  }
+  panel(X-29,Y-rise-3,58,9,'#ff527e')
+  for(let j=-1;j<=1;j++){
+   let u=X+j*15,h=Y-rise-14-round(sin(clock*10)*2)
+   line(u-5,h+5,u,h,mint,3);line(u,h,u+5,h+5,mint,3)
+  }
+ }
+}
+function customer(X,Y,scale=1){
+ p.save();p.translate(round(X),round(Y));p.scale(scale,scale)
+ let mood=min(4,floor(loss*5))
+ let skin=['#ffdc8d','#ffbd75','#ff9667','#ff7258','#fe464b'][mood]
+ oval(0,0,15,15,ink);oval(0,0,13,13,skin)
+ for(let sign of [-1,1]){
+  let u=sign*6
+  if(!mood){line(u-2,-2,u,-4,ink,2);line(u,-4,u+2,-2,ink,2)}
+  else{r(u-1,-2,3,4,ink);line(sign*3,-5+max(0,mood-2),sign*9,-4-mood,ink,2)}
+  r(u-2,3,4,1,'#f4504c')
+ }
+ if(mood<2){line(-4,5,0,8-mood*3,ink,2);line(0,8-mood*3,4,5,ink,2)}
+ else if(mood<4){line(-4,8,0,4,ink,2);line(0,4,4,8,ink,2)}
+ else{oval(0,7,5,3,ink);r(-3,5,7,2,white)}
+ if(mood>2){r(9,-15,3,10,white);r(6,-12,10,3,white)}
+ p.restore()
+}
+function orderHUD(){
+ let edge=mobile?12:16,X=mobile?W/2:W-edge-91,Y=mobile?29:edge+60
+ label('顾客',X,Y+23,9,white,1.3)
+ label('珍珠 ×'+pearls.length,W-edge-33,edge+138,9,pearls.length===1?gold:white,1.5)
+ if(t<until){
+  let size=min(11,(W-26)/dialog.length),w=dialog.length*size+17,yy=H-(mobile?103:78)
+  c.fillStyle='#2c193fee';c.fillRect((W-w)/2,yy-10,w,21)
+  label(dialog,W/2,yy,size,loss>.7?'#ffbd8d':white)
+ }
+ if(rage){
+  let color=fireColor()
+  c.strokeStyle=color;c.lineWidth=4;c.strokeRect(2,2,W-4,H-4)
+  label('暴走  '+rage.toFixed(1)+'s',W/2,mobile?129:18,13,color,2)
+ }else if(tier===8)label('再翻一圈触发暴走',W/2,mobile?129:18,10,gold,1.8)
+}
+function receipt(){
+ const cx=W/2,cy=H/2,done=mode==='done',w=min(268,W-12),col=done?mint:'#ff966c'
+ c.fillStyle='#181029df';c.fillRect(0,0,W,H)
+ c.fillStyle=ink;c.fillRect(cx-w/2,cy-150,w,302)
+ c.fillStyle='#4b315e';c.fillRect(cx-w/2+3,cy-147,w-6,296)
+ c.fillStyle=ink;c.fillRect(cx-w/2+6,cy-144,w-12,290)
+ label((done?'配送完成':failure+'失败')+'   /   '+(unlocked?'新称号 ':'称号 ')+best.titles.length+' ⁄ 11',cx,cy-127,11,col)
+ label(award,cx,cy-101,22,gold,1)
+ label(quote,cx,cy-76,10,white)
+ for(let i of [-1,1]){
+  let u=cx+i*51
+  label(done?(i<0?'迟到':'洒出'):(i<0?'已跑完':'最高速度'),u,cy-49,10,'#ecc7e8')
+  label(done?(i<0?max(0,t-limit).toFixed(1)+' 秒':round(loss*100)+'%'):(i<0?min(100,floor(x/end*100))+'%':peak+' km/h'),u,cy-27,17,white)
+ }
+ label('空翻 '+flips+' 圈   ·   连击 ×'+topTier+'   ·   珍珠 '+pearls.length+' 颗',cx,cy+1,10,col)
+ label(newPB||'个人纪录',cx,cy+25,11,gold)
+ label('最快 '+(best.time?best.time.toFixed(1)+'s':'—')+'   最少洒出 '+(best.loss==null?'—':round(best.loss*100)+'%'),cx,cy+44,10,white)
+ label('极速 '+best.peak+' km/h   ·   单局空翻 '+best.flips+' 圈',cx,cy+60,10,white)
+ label(goal,cx,cy+86,10,col)
+ c.fillStyle=gold;c.fillRect(cx-80,cy+104,160,30)
+ label(done?'再送一单  »':'再战一次  »',cx,cy+119,14,ink)
+}
+
 function trackFX(base,bx){
- let left=x-bx
+ let left=x-bx;rides(left,base)
  for(let f of boards)drawBoard(f,left,base)
  for(let [b,l] of bumps){
   if(b-left>W+80||b+l<left)continue
@@ -508,12 +705,12 @@ function trackFX(base,bx){
   }
  }
  let Y=base-y
- if(boost>0||tier>=5){
+ if(boost>0||tier>=5||rage){
   
   p.save();p.translate(bx,Y);p.rotate(ground?-a:0)
   for(let j=0;j<14;j++){
    let len=round((18+rand(j+floor(clock*18))*60)*min(1,boost*4+tier*.09))
-   r(-len-17,-21+j,len,1,j<3||j>11?(tier>=7?'#af45ff':tier>=4?'#ff4a27':'#22d3d0'):j%3?fireColor():white)
+   r(-len-17,-21+j,len,1,rage?"hsl("+round(clock*450+j*24)+" 100% 66%)":j<3||j>11?(tier>=7?'#af45ff':tier>=4?'#ff4a27':'#22d3d0'):j%3?fireColor():white)
   }
   p.restore()
  }
@@ -527,9 +724,12 @@ function trackFX(base,bx){
 function guidance(bx,base){
  let mid=W/2,top=mobile?max(164,H*.32):48
  let brake=bumps.some(([b,l])=>x>b+l/2-205&&x<b+l/2)
- if(brake&&ground)label(v>155?'！松手减速':'保持滑行',mid,H-75,12,v>155?gold:mint,2)
+ if(brake&&ground&&t>=until)label(v>155?'！松手减速':'保持滑行',mid,H-75,12,v>155?gold:mint,2)
  let board=boardAt(x)
- if(ground&&x>5000&&x<5250){label('后半程 · 霓虹海岸',mid,top,15,mint,2)}else if(ground&&!board&&pumpGrace){label(banner,mid,top,17,fireColor(),2)}else if(ground&&!board&&(pressing||charge>.15)){
+ if(lap){label(fell?'失速！':'回环 '+floor(theta*180/PI)+'°  按住！',mid,top,14,gold,2)}
+ else if(ground&&hoops.some(f=>f.z>x&&f.z-x<225))label('回环 · 按住加速',mid,top,14,mint,2)
+ else if(ground&&springs.some(z=>z>x&&z-x<210))label('弹簧板 · 准备空翻',mid,top,14,mint,2)
+ else if(ground&&x>5000&&x<5250){label('后半程 · 霓虹海岸',mid,top,15,mint,2)}else if(ground&&!board&&pumpGrace){label(banner,mid,top,17,fireColor(),2)}else if(ground&&!board&&(pressing||charge>.15)){
   label(pressing&&slope(x+32)<-.08?'压坡蓄力  ››':'回中释放！',mid,top,15,mint,2)
  }else if(board&&ground){
   label(x<board.pivot?'← 后倾抬板':'离板后回正',mid,top,14,gold,2)
@@ -617,7 +817,14 @@ function render(){
  W=Math.ceil(width/zoom);H=Math.ceil(tall/zoom)
 
  let bx=round(W*((mobile?.30:.325)-.075*clamp(v/250,0,1))),base=round(H*(mobile?.68:.71)+y*.51+shake*sin(113*t))
- sky(round(H*.7+y*.14))
+ for(let ring of hoops){
+  let focus=ring===lap?1:clamp(1-abs(x-ring.z)/230,0,1)
+  if(focus>0){
+   bx=round(bx+(W*.49+x-ring.z-bx)*focus)
+   base=round(base+(H*.76-base)*focus)
+  }
+ }
+ sky(round(H*.7+(lap?0:y*.14)))
  let night=clamp((x-4740)/980,0,1)
  if(night){
   p.save();p.globalAlpha=night
@@ -634,15 +841,15 @@ function render(){
  }
  scenery(base,bx)
  trackFX(base,bx)
- if(height(x)>-200)oval(bx,base-height(x)+1,24,2,'#28193488')
- for(let i=0;i<6&&v>30&&ground;i++){let j=(clock*4+i/6)%1;oval(bx-24-j*30,base-y-3-j*8,round(3-j*3),round(2-j*2),'#ffce9a')}
+ if(!lap&&height(x)>-200)oval(bx,base-height(x)+1,24,2,'#28193488')
+ for(let i=0;i<6&&v>30&&ground&&!lap;i++){let j=(clock*4+i/6)%1;oval(bx-24-j*30,base-y-3-j*8,round(3-j*3),round(2-j*2),'#ffce9a')}
  for(let q of trail){
   p.save();p.globalAlpha=.24*(1-(t-q.t)/.16)
   p.translate(bx+q.x-x,base-q.y-25);p.rotate(-q.a);bike(0,25,0);p.restore()
  }
  p.save()
  if(!ground){p.translate(bx,base-y-25);p.rotate(-a);p.translate(-bx,-base+y+25)}
- else p.translate(0,-13*abs(sin(a-slope(x))))
+ else if(!lap)p.translate(0,-13*abs(sin(a-slope(x))))
  bike(bx,base-y,ground?a:0);p.restore()
  rush(bx,base);p.restore();W=width;H=tall
 
@@ -655,28 +862,21 @@ function render(){
  panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
  for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
  c.drawImage(layer,0,0);label('按住加速',mid+12,B-1,18,ink)
- label('压坡、空翻叠加速   ·   重摔断连',mid,B+35,10,white,1)
+ label('满 8 连再空翻   ·   触发暴走',mid,B+35,10,white,1)
  }else if(mode=='run'){
  guidance(bx,base)
  meter(mid,B)
- if(warning)label('要洒光了！',W-46,155,10,'#ff886f',1.5)
- }else{
- c.fillStyle='#211731aa';c.fillRect(0,0,W,H)
- label(mode=='failed'?failure+'！配送失败':mode=='pause'?'已暂停':'奶茶送达！',mid,H/2-57,27,gold,3)
- if(mode=='done'){
- for(let i of [-1,1]){
- label(i<0?'迟到':'洒出',mid+i*49,H/2-14,12,white,1)
- label(i<0?max(0,t-limit).toFixed(1)+' 秒':round(loss*100)+'%',mid+i*49,H/2+12,19,white,2)
- }
- }else if(mode=='failed')label(failure=='落水'?'冲坡前提速，起跳时后倾':'松手回正，让车轮先着地',mid,H/2,12,white)
- else label('按住加速   松手滑行',mid,H/2,13,white)
- if(mode=='pause')label('重新开始',mid,H/2+98,12,white,1)
- label(mode=='pause'?'点击继续':'点击再来一单',mid,H/2+57,16,gold,2)
- }
+ orderHUD()
+ }else if(mode=='pause'){
+ c.fillStyle='#211731bb';c.fillRect(0,0,W,H)
+ label('已暂停',mid,H/2-57,27,gold,3)
+ label('按住加速   ·   左右滑动空翻',mid,H/2-5,12,white)
+ label('点击继续',mid,H/2+57,16,gold,2)
+ label('重新开始',mid,H/2+98,12,white,1)
+ }else receipt()
 }
 function press(){
- if(mode=="failed"){reset();mode="run";return true}
- if(mode=='done'){reset();return}
+ if(mode=="failed"||mode=="done"){reset();mode="run";return true}
  if(mode=='pause'){mode=t?'run':'ready';return}
  if(mode=='ready'){mode='run';tone(480)}
  return true
