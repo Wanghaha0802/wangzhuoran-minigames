@@ -22,7 +22,7 @@ function label(str,x,y,size,col=white,border=0,align='center',font='Arial,"Noto 
 }
 let mode,t,x,v,y,vy,a,spin,lean,drag,gas,ground,wave,rate,splash,loss,drops,clock=0,mute=false,ac,keys={},pointer,startX
 let failure,startAngle,flight,air,boost,banner,accent,flash,shake
-const springs=[2850,5318,11280]
+
 let coastTime,cleanCoast,rage,flips,peak,topTier,escaped,nextPearl,dialog,until,ten,quote,award,goal,newPB,launched,wasWild,attempt=0
 let best={},unlocked=false
 try{best=JSON.parse(localStorage.getItem('tea-rush-8'))||{}}catch{}
@@ -79,6 +79,7 @@ function result(){
  best.titles=best.titles||[]
  unlocked=!best.titles.includes(award)
  if(unlocked)best.titles.push(award)
+ reward(win)
  let better=win&&(!best.time||t<best.time),clean=win&&(best.loss==null||loss<best.loss)
  newPB=better?'最快送达！':clean?'保杯新纪录！':peak>(best.peak||0)?'极速新纪录！':''
  if(better)best.time=t
@@ -228,53 +229,116 @@ function motor(){
  set(wind.gain,on*(u*u*.23+kick*.17))
 }
 
-function reset(){airScale=1;launchTime=launchPower=0;startedFull=false;resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
+function reset(){weather=0;fanHits=0;garage=false;airScale=1;launchTime=launchPower=0;startedFull=false;resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
 function tone(freq,len=.09){if(mute||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=freq;g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+len);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+len)}
-const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'弹簧码头'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'跨海终跳'],[10700,'碎石急降'],[11200,'弹射直道']]
-const jumps=[[1990,139,62,112,34,-.3],[4690,160,77,195,43,-.32],[6720,140,60,225,40,-.4],[8430,135,64,254,48,-.4],[9980,150,70,292,51,-.45]]
-const bumps=[[3010,105,14],[7430,128,23],[9140,124,20]]
-// Sample a continuous height profile once. Only the channels have no floor.
+const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'风驰码头'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'跨海终跳'],[10700,'碎石急降'],[11200,'弹射直道']]
+// Each ticket owns the terrain samples, mechanisms and weather sequence.
+let routeId,weatherPlan,boards,jumps,bumps,springs,fans,lips,launchPads,bowls
+let fanHits,weather,unlocks=[],garage=false,previewBike=0
+const vehicles=[
+ ['柠檬小电驴','#ffca38','#ef7737','均衡操控','初始车辆'],
+ ['薄荷减震车','#6ffff0','#1397ad','落地冲击减轻 30%','完成 1 次配送'],
+ ['莓果旋风','#ff8eca','#a047ba','空翻转速提升 12%','累计完成 3 圈空翻'],
+ ['熔岩闪电','#ff663f','#9b3044','地面动力提升 12%','累计完成 3 次配送']
+]
+let fleet={deliveries:best.time?1:0,spins:best.flips||0,selected:0}
+try{Object.assign(fleet,JSON.parse(localStorage.getItem('tea-fleet-11')||'{}'))}catch{}
+function available(i){return [true,fleet.deliveries>=1,fleet.spins>=3,fleet.deliveries>=3][i]}
+if(!available(fleet.selected))fleet.selected=0
+function saveFleet(){try{localStorage.setItem('tea-fleet-11',JSON.stringify(fleet))}catch{}}
+function reward(win){
+ let before=vehicles.map((_,i)=>available(i))
+ fleet.deliveries+=Number(win);fleet.spins+=flips
+ unlocks=vehicles.filter((_,i)=>!before[i]&&available(i)).map(v=>v[0])
+ saveFleet()
+}
+function changeRide(){
+ if(!available(previewBike))return
+ fleet.selected=previewBike;saveFleet();garage=false;tone(880)
+}
 const terrain=new Float32Array(end+1000)
 function segment(start,stop,fn){
  for(let i=start;i<=stop;i++)terrain[i]=fn((i-start)/(stop-start))
 }
 function roll(start,stop,low,high){segment(start,stop,u=>low+(high-low)*(.5-.5*cos(PI*u)))}
-for(let [b,w,d] of [[88,184,32],[272,152,23],[424,205,48],...bumps]){
- segment(b,b+w,u=>d*sin(PI*u)**2)
+function course(seed){
+ routeId=seed
+ let state=seed
+ const rng=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296)
+ const between=(lo,hi)=>lo+floor(rng()*(1+hi-lo))
+ const pick=arr=>arr[between(0,arr.length-1)]
+ terrain.fill(0);bowls=[]
+ let w=[1,2,3,4]
+ for(let j=w.length-1;j>0;j--){let k=between(0,j);[w[k],w[j]]=[w[j],w[k]]}
+ weatherPlan=[0,...w,0]
+ const waves=(start,stop,n,lo,hi)=>{
+  for(let i=0;i<n;i++){
+   let last=i===n-1?stop:start+round((stop-start)/(n-i)*(.85+.3*rng()))
+   let h=between(lo,hi)
+   segment(start,last,u=>h*sin(PI*u)**2);bowls.push(last);start=last
+  }
+ }
+ const spline=(pts)=>{for(let i=1;i<pts.length;i++)roll(pts[i-1][0],pts[i][0],pts[i-1][1],pts[i][1])}
+ waves(70,622,pick([2,3,4]),18,45)
+ let trough=between(900,971)
+ spline([[622,0],[between(754,789),between(38,64)],[trough,-between(32,59)],[1065,between(18,38)],[1150,0]])
+ bowls.push(trough)
+ let pad1=between(1270,1310),pad2=between(3500,3570),pad3=between(5960,6020),pad4=between(7720,7750)
+ launchPads=[pad1,pad2,pad3,pad4]
+ function ramp(lo,hi,H0,H1){segment(lo,hi,u=>H0+(H1-H0)*u*u)}
+ ramp(1150,pad1,0,77)
+ spline([[pad1,77],[1420,-between(10,32)],[1550,between(10,27)],[1660,0]])
+ let roof=between(72,108)
+ spline([[2330,0],[2500,roof],[2630,roof],[2690,18],[2790,0]])
+ let dip=between(34,60)
+ roll(3210,3370,0,-dip);ramp(3370,pad2,-dip,87)
+ spline([[pad2,87],[3690,-18],[3800,0],[3940,between(52,78)],[4075,-between(16,40)],[4205,between(30,57)],[4370,0]])
+ bowls.push(3370,4075)
+ waves(5100,5250,1,18,32);waves(5505,5718,1,23,47)
+ roll(5718,5810,0,-37);ramp(5810,pad3,-37,93)
+ spline([[pad3,93],[6150,-28],[6260,25],[6380,0]])
+ waves(7120,7410,pick([1,2]),30,58)
+ ramp(7570,pad4,0,91)
+ spline([[pad4,91],[7850,-between(20,48)],[8050,0]])
+ waves(8890,9140,1,28,63)
+ spline([[9264,0],[9390,-between(32,60)],[9540,0]])
+ bowls.push(9390)
+ spline([[10460,0],[10610,between(43,70)],[10830,-32]])
+ segment(10830,10980,u=>-32+3*sin(PI*6*u)**2)
+ roll(10980,11145,-32,0)
+ waves(11880,12280,pick([1,2]),28,52)
+ bumps=[[3010,105,between(10,17)],[7430,128,between(12,23)],[9140,124,between(12,21)]]
+ for(let [b,w,h] of bumps)segment(b,b+w,u=>h*sin(PI*u)**2)
+ // Keep an approach and a separate landing shelf clear on either side of every crossing.
+ jumps=[[1990,0,0,between(110,146),34],[4690,0,0,between(175,205),43],[6710,0,0,between(210,229),40],[8420,0,0,between(228,265),48],[9970,0,0,between(265,298),51]]
+ boards=jumps.map(([lip,,,gap,deck],i)=>{
+  const join=lip+gap
+  segment(lip+1,join-1,()=>-500)
+  segment(join,join+180,u=>deck*(1-u)**2)
+  return {start:[1660,4372,6380,8050,9540][i],lip,join,gap,pivot:lip-90,angle:0,omega:0}
+ })
+ let spots=[between(2825,2890),between(5260,5350),between(11260,11340)]
+ let spring=between(0,2)
+ springs=[spots[spring]]
+ fans=spots.filter(z=>z!==springs[0])
+ lips=[...spots,...launchPads,2630,...boards.map(f=>f.lip)]
 }
-roll(632,780,0,54);roll(780,948,54,-52);roll(948,1065,-52,28);roll(1065,1150,28,0)
-segment(1150,1290,u=>77*u*u)
-roll(1290,1390,77,-24);roll(1390,1580,-24,23);roll(1580,1760,23,0)
-roll(2320,2530,0,102);segment(2530,2630,()=>102)
-roll(2630,2660,102,26);roll(2660,2820,26,0)
-roll(3210,3370,0,-52);segment(3370,3540,u=>-52+139*u*u)
-roll(3540,3690,87,-18);roll(3690,3800,-18,0)
-roll(3800,3940,0,78);roll(3940,4075,78,-36)
-roll(4075,4205,-36,53);roll(4205,4370,53,0)
-// Moonlit coast: successive pump bowls, two trick ramps and three longer crossings.
-for(let [z,w,h] of [[5100,218,47],[5318,178,32],[5496,222,57]])
- segment(z,z+w,u=>h*sin(u*PI)**2)
-roll(5718,5810,0,-37);segment(5810,6000,u=>-37+130*u*u)
-roll(6000,6150,93,-28);roll(6150,6260,-28,25);roll(6260,6380,25,0)
-roll(7120,7230,0,73);roll(7230,7410,73,0)
-segment(7570,7730,u=>91*u*u);roll(7730,7850,91,-46);roll(7850,8050,-46,0)
-roll(8860,8980,0,54);roll(8980,9140,54,0)
-roll(9264,9390,0,-57);roll(9390,9540,-57,0)
-roll(10460,10610,0,65);roll(10610,10830,65,-32)
-segment(10830,10980,u=>-32+3*sin(PI*6*u)**2)
-roll(10980,11145,-32,0)
-roll(11820,12000,0,47);roll(12000,12200,47,0)
-for(let [b,l,h,g,d,k] of jumps){
- segment(b-l,b,u=>h*u**1.65)
- segment(b+1,b+g-1,()=>-500)
- segment(b+g,b+g+180,u=>d*(1-u)**2)
+function shuffleRoute(){
+ let seed=1000+floor(Math.random()*9000)
+ course(seed===routeId?1000+(seed-999)%9000:seed);reset()
 }
-const launchPads=[1290,3540,6000,7730]
-const lips=[...springs,...launchPads,2630,...jumps.map(j=>j[0])]
-const boards=jumps.map(([lip,,,g],i)=>({
- start:[1660,4372,6380,8050,9540][i],lip,join:lip+g,gap:g,pivot:lip-90,
- angle:0,omega:0
-}))
+function conditions(z){return weatherPlan[min(5,max(0,floor(z/2100)))]}
+function windDrag(z){
+ let kind=conditions(z)
+ return kind===1?-22:kind===3?24:kind===4?-14+11*sin(z*.012):0
+}
+function wet(){return weather===2||weather===4}
+function lift(z,q,speed){
+ for(let b of fans)if(z>=b&&z<=b+155&&q<164){
+  return min(530,2.0*clamp(speed,110,315))*(1-.38*(z-b)/155)
+ }
+ return 0
+}
 function boardAt(z){return boards.find(f=>z>=f.start&&z<f.join)}
 function blend(a,b,u){return a+(b-a)*(.5-.5*cos(PI*clamp(u,0,1)))}
 function pathY(f,z){
@@ -293,7 +357,7 @@ function updateBoards(dt){
   if(abs(f.angle)>.32){f.angle=clamp(f.angle,-.32,.32);f.omega*=-.15}
  }
 }
-reset()
+shuffleRoute()
 function height(z){
  let f=boardAt(z)
  if(f)return pathY(f,z)
@@ -315,6 +379,7 @@ function feedback(msg,color,hit){
  banner=msg;accent=color;flash=.92;shake=hit
 }
 function land(target,impact){
+ if(fleet.selected===1)impact*=.7
  rumble=min(1,impact/210);splash+=rumble*.12;liftV=-140;for(let b of pearls)b.dz+=impact*.46
  let err=abs(wrap(a-target)),turns=round(a/(2*PI))
  if(turns&&abs(a-startAngle)>PI*1.5&&err<.55){
@@ -333,7 +398,7 @@ function land(target,impact){
   if(t-saveAt<.36)trick("救车",1,38);else v*=.91;splash+=.16;feedback(t-saveAt<.36?'极限救车！':'稳住了',gold,1);tone(330)
  }else{
   say("slam");breakChain();v*=err>.75?.34:.61
-  splash+=min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
+  splash+=(fleet.selected===1?.7:1)*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
   feedback(a>target?'重摔！再前倾些':'重摔！再后倾些','#ff836e',5);tone(84,.27)
  }
 }
@@ -346,13 +411,17 @@ function step(dt){
  if(!rage&&ground&&tier){hold-=dt;if(hold<=0){tier--;hold=1.5}}
  boost=max(0,boost-dt);flash=max(0,flash-dt);shake*=exp(-10*dt)
  lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16*(ground?1:airScale)
+ weather=conditions(x)
  updateBoards(dt)
  let board=boardAt(x),hill=slope(x),throttle=gas||keys.Space
 
  coastTime=throttle?0:coastTime+dt
  let extra=pump(dt,hill,board)
  let acc=ground?((throttle?201.6+16*tier-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
+ if(ground&&throttle&&fleet.selected===3)acc+=24
+ if(ground&&wet())acc*=throttle?.9:.68
  if(boost&&throttle&&ground)acc+=72
+ acc+=windDrag(x)*(ground?1:.35)
  if(rage&&throttle)acc=max(acc,(cap()-v)*3)
  pumpGrace=max(0,pumpGrace-dt)
  if(!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
@@ -361,12 +430,15 @@ function step(dt){
  let h=height(x),target=slope(x)
  let ramp=lips.find(b=>ox<=b&&x>b)
  let crest=(x<10440||x>11150)&&((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-550&&vy-v*Math.tan(target)>3.1
+ if(!ground&&fans.includes(ramp)&&y<164){fanHits++;vy=max(vy,50*airScale);kick=.7;tone(290,.26);feedback("气流接力！",mint,2)}
  if(ground&&(ramp||crest)){
   airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
   if(!ramp)vy=min(vy,56)
   if(ramp){
    y=height(ramp)
-   if(springs.includes(ramp)){
+   if(fans.includes(ramp)){
+    fanHits++;vy=58;kick=.7;tone(290,.26);feedback('气流起飞！',mint,2)
+   }else if(springs.includes(ramp)){
     launched=t;vy=min(259,59000/clamp(v,120,315));kick=1;say("spring");tone(1040,.2)
    }else if(board){
     let load=board.angle*105+board.omega*9-lean*86
@@ -377,8 +449,8 @@ function step(dt){
     vy=min(205,max(45,ceiling),max(8,min(170,v)*.72+load-resistance))
    }else if(ramp===2630)vy=12-lean*32
    else{
-    let reach=ramp===1290?30900:ramp===3540?39000:ramp===6000?31800:30000
-    let runway=(ramp===3540?490:415)/clamp(v,140,315)
+    let reach=[30900,39000,31800,30000][launchPads.indexOf(ramp)]
+    let runway=(ramp===launchPads[1]?490:415)/clamp(v,140,315)
     vy=min(110*runway-y/runway,min(204,reach/clamp(v,140,315),v*1.26)-lean*32)
    }
    if(board){splash+=.31+abs(board.omega)*.18;rate+=board.omega*1.3}
@@ -387,9 +459,10 @@ function step(dt){
   vy*=airScale;spin=0
  }
  if(!ground){
-  air+=dt;vy-=220*airScale**2*dt;y+=vy*dt
+  air+=dt;vy+=(lift(x,y,v)-220)*airScale**2*dt;y+=vy*dt
   // Full deflection spins the bike. Release brakes rotation toward the nearest upright angle.
   let turn=abs(lean)>.12?-lean*(air>.82?9.3:7.9):-wrap(a)*3.7
+  if(fleet.selected===2&&abs(lean)>.12)turn*=1.12
   spin+=(turn*airScale-spin)*dt*14*airScale;a+=spin*dt
   let headX=x-25*sin(a),headY=y+25+24*cos(a)
   if((h< -200&&y<=-45)||(h>=-200&&height(ox)<-200&&y<h-7)){fail('落水');return}
@@ -500,24 +573,28 @@ function scenery(base,bx){
  if(f<W+40){r(f,base-85,4,85,ink);for(let i=0;i<8;i++)for(let j=0;j<5;j++)r(f+i*5,base-85+j*5,5,5,(i+j)%2?ink:white)}
 }
 function bike(X,Y,angle){
+ let id=garage?previewBike:fleet.selected,[,gold,paint]=vehicles[id]
  p.save();p.translate(round(X),round(Y));p.rotate(-angle)
  for(let k of [-16,16]){
  oval(k,-8,8,8,ink);oval(k,-8,5,5,'#a58ca0');oval(k,-8,4,4,'#574867')
  for(let j=0;j<4;j++){let q=j*PI/2+x/8;line(k,-8,k+cos(q)*4,-8+sin(q)*4,white)}
  oval(k,-8,2,2,ink)
  }
- line(17,-8,11,-26,ink,5);line(17,-10,12,-25,'#cb6545',2)
+ line(17,-8,11,-26,ink,5);line(17,-10,12,-25,paint,2)
  panel(-17,-14,30,8,gold);r(-12,-14,21,5,ink)
- oval(-13,-15,13,7,ink);oval(-13,-15,11,5,gold);r(-21,-13,17,3,'#ef7737');r(-24,-17,4,3,red);r(-18,-18,9,1,white)
+ oval(-13,-15,13,7,ink);oval(-13,-15,11,5,gold);r(-21,-13,17,3,paint);r(-24,-17,4,3,red);r(-18,-18,9,1,white)
+ if(id===1)for(let i=0;i<3;i++)r(-20+i,-10+i*2,8,1,gold)
+ if(id===2){line(-30,-11,-21,-15,gold,3);line(-33,-16,-22,-18,paint,3)}
+ if(id===3){line(-31,-10,-19,-12,ink,4);r(-33,-9,6,2,gold);line(14,-20,26,-24,paint,3)}
  panel(-19,-24,20,5,'#784565',1)
- panel(-29,-40,19,19,gold);r(-27,-36,15,2,'#c16330');r(-27,-34,3,11,'#f28732')
+ panel(-29,-40,19,19,gold);r(-27,-36,15,2,paint);r(-27,-34,3,11,paint)
  r(-22,-33,6,8,white);r(-23,-34,8,2,ink);r(-19,-36,1,3,ink);r(-21,-28,4,2,'#a25249')
  line(8,-11,14,-23,ink,6);line(10,-11,15,-22,gold,3)
  panel(11,-28,11,8,gold);r(19,-26,3,4,white)
  line(14,-26,12,-33,ink);oval(12,-33,2,1,ink)
  line(-6,-25,4,-24,ink,6);line(4,-24,4,-15,ink,5);r(5,-17,6,3,white)
  p.save();p.translate(-5,-25);p.rotate(lean*(pressing?.32:.52)+v*.001)
- oval(1,-7,8,10,ink);oval(1,-7,6,8,gold);r(-5,-7,3,6,'#ed7c32')
+ oval(1,-7,8,10,ink);oval(1,-7,6,8,gold);r(-5,-7,3,6,paint)
  line(4,-10,10,-4,ink,4);line(10,-4,17,-3,ink,4);line(5,-9,10,-4,gold,2);r(12,-4,4,2,white)
  for(let i=0;i<21+v*.065;i++){let yy=-15+sin(i*.32-clock*(9+v*.06))*(1.6+v*.005)-i*.18;r(-5-i,yy,2,5,ink);r(-5-i,yy+1,2,3,red)}
  panel(-7,-16,16,6,red,1)
@@ -576,14 +653,19 @@ function intro(){
  }
  for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
  c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('险 坡 冲 刺',0,39,13,white)
+ label('风 暴 飞 车',0,39,13,white)
  c.restore()
 }
 const mint='#72ffe0'
 function predict(){
  let q=y,w=vy,z=x,speed=v
- for(let i=0;i<125;i++){
-  speed=max(0,speed+(gas||keys.Space?(rage?max(-3,(topSpeed-speed)*3):-3):-coastAir)/60);z+=speed/60;w-=220*airScale**2/60;q+=w/60
+ for(let i=0;i<210;i++){
+  let acc=-3+windDrag(z)*.35,previous=z
+  if(gas||keys.Space){if(rage>i/60)acc=max(acc,(cap()-speed)*3)}
+  else acc=-coastAir
+  speed=max(0,speed+acc/60);z+=speed/60
+  if(q<164&&fans.some(b=>previous<=b&&z>b))w=max(w,50*airScale)
+  w+=(lift(z,q,speed)-220)*airScale**2/60;q+=w/60
   let h=height(z)
   if(h> -200&&q<=h)return [z,h,slope(z),q<h-8]
   if(h< -200&&q< -45)return [z,-45,0,true]
@@ -702,13 +784,14 @@ function receipt(){
  label(newPB||'个人纪录',cx,cy+25,11,gold)
  label('最快 '+(best.time?best.time.toFixed(1)+'s':'—')+'   最少洒出 '+(best.loss==null?'—':round(best.loss*100)+'%'),cx,cy+44,10,white)
  label('极速 '+best.peak+' km/h   ·   单局空翻 '+best.flips+' 圈',cx,cy+60,10,white)
- label(goal,cx,cy+86,10,col)
- c.fillStyle=gold;c.fillRect(cx-80,cy+104,160,30)
- label(done?'再送一单  »':'再战一次  »',cx,cy+119,14,ink)
+ label(unlocks.length?'解锁 '+unlocks.join(' · '):goal,cx,cy+86,10,col)
+ chip(cx-74,cy+119,73,'重试 #'+routeId,'#533766',white,10)
+ chip(cx,cy+119,65,'车库','#533766',mint)
+ chip(cx+74,cy+119,73,done?'下一单':'换图',gold,ink)
 }
 
 function trackFX(base,bx){
- let left=x-bx;rides(left,base)
+ let left=x-bx;rides(left,base);turbines(left,base)
  for(let f of boards)drawBoard(f,left,base)
  for(let [b,l] of bumps){
   if(b-left>W+80||b+l<left)continue
@@ -723,7 +806,7 @@ function trackFX(base,bx){
    r(z-left,base-height(z)+7+u,2,16-u*2,j==floor(clock*10)%6?white:mint)
   }
  }
- for(let bottom of [272,424,629,989,3370,4075,5318,5496,5718,5810,9390]){
+ for(let bottom of bowls){
   let screen=bottom-left
   if(screen< -10||screen>W+150)continue
   for(let i=0;i<3;i++){
@@ -755,7 +838,8 @@ function guidance(bx,base){
  let board=boardAt(x)
  if(x>10550&&x<10980){
   label(coastTime>=.24?'保持滑行':'松手 · 滑过碎石带',mid,top,14,coastTime>=.24?mint:gold,2)
- }else if(ground&&springs.some(z=>z>x&&z-x<210))label('弹簧板 · 准备空翻',mid,top,14,mint,2)
+  }else if(fans.some(z=>z>x&&z-x<205))label('巨型风扇 · 借风起飞',mid,top,13,mint,2)
+ else if(ground&&springs.some(z=>z>x&&z-x<210))label('弹簧板 · 准备空翻',mid,top,14,mint,2)
  else if(ground&&x>5000&&x<5250){label('后半程 · 霓虹海岸',mid,top,15,mint,2)}else if(ground&&!board&&pumpGrace){label(banner,mid,top,17,fireColor(),2)}else if(ground&&!board&&(pressing||charge>.15)){
   label(pressing&&slope(x+32)<-.08?'压坡蓄力  ››':'回中释放！',mid,top,15,mint,2)
  }else if(board&&ground){
@@ -838,6 +922,114 @@ function meter(mid,B){
  }
 }
 
+function turbines(left,base){
+ for(let z of fans){
+  let X=z-left+70,Y=base-height(z)
+  if(X< -95||X>W+95)continue
+  p.save();p.translate(round(X),round(Y))
+  for(let i=0;i<32;i++){
+   let u=(rand(i+44)+clock*(1.1+rand(i)*.9))%1
+   r((rand(i+99)-.5)*(134+32*u),-u*161,1,7+14*rand(i),i%3?'#aafffa95':'#ffffffaa')
+  }
+  for(let side of [-1,1])for(let i=0;i<3;i++){
+   let h=-16-((clock*69+i*28)%84),k=side*51
+   line(k-7,h,k,h-7,mint,3);line(k,h-7,k+7,h,mint,3)
+  }
+  panel(-76,-2,152,57,'#215574')
+  for(let side of [-1,1]){
+   p.save();p.translate(34*side,29)
+   oval(0,0,27,27,ink);oval(0,0,24,24,'#49ced2');oval(0,0,22,22,'#1b2441')
+   p.rotate(clock*8*side)
+   for(let i=0;i<6;i++){
+    p.rotate(PI/3);r(-2,-20,8,16,'#278ca9');r(-2,-19,4,14,mint);r(2,-20,4,3,white)
+   }
+   oval(0,0,7,7,ink);oval(0,0,5,5,gold);r(-2,-2,4,4,ink);p.restore()
+  }
+  panel(-78,-3,156,10,ink)
+  for(let i=-72;i<72;i+=9)line(i,3,i+4,-1,gold,3)
+  r(-70,-4,140,2,mint);p.restore()
+ }
+}
+function climate(){
+ if(!weather)return
+ let rain=wet(),storm=weather===4,dir=weather===3?1:-1
+ p.save()
+ if(rain){
+  r(0,0,W,H,storm?'#1c194c87':'#35487a55')
+  if(storm&&clock%5<.26){
+   let X=W*.72
+   for(let i=0;i<10;i++){
+    let yy=i*H*.038,Z=X+rand(i+floor(clock/5))*46-24
+    line(X,yy,Z,yy+H*.038,'#dfebffcc',2);X=Z
+   }
+  }
+ }
+ p.globalAlpha=rain?.62:.45
+ for(let i=0;i<(rain?130:37);i++){
+  let speed=120+rand(i)*130,span=W+96
+  let X=((rand(i+31)*span+clock*speed*dir)%span+span)%span-48
+  let Y=(rand(i+91)*H+(rain?clock*speed*2.3:0))%H
+  if(rain)line(X,Y,X-(storm?8:4),Y+11,'#c5ebff')
+  else{
+   r(X,Y,26,1,white)
+   if(i%4===0){let k=X+(dir>0?26:0);for(let s of [-1,1])line(k,Y,k-5*dir,Y+s*4,white)}
+  }
+ }
+ p.restore()
+}
+function weatherHUD(){
+ let msg=['晴朗','← 逆风减速','阵雨 · 湿滑','顺风提速 →','雷雨 · 阵风'][weather]
+ let u=mobile?W/2:73,j=mobile?H-14:H-28
+ if(mobile&&charge>.04&&H<410)return
+ c.fillStyle='#21152edd';c.fillRect(u-57,j-9,114,18)
+ label('#'+routeId+'   '+msg,u,j,10,weather===4?gold:mint)
+}
+function chip(X,Y,w,str,col=ink,fg=white,size=11){
+ c.fillStyle=ink;c.fillRect(X-w/2,Y-13,w,28)
+ c.fillStyle=col;c.fillRect(X-w/2+2,Y-11,w-4,22)
+ label(str,X,Y,size,fg)
+}
+function openGarage(){previewBike=fleet.selected;garage=true}
+function browse(n){previewBike=(previewBike+n+4)%4;tone(540)}
+function showroom(){
+ let X=W/2,Y=H/2,i=previewBike,[name,paint,,perk,need]=vehicles[i],open=available(i)
+ c.fillStyle='#140f24da';c.fillRect(0,0,W,H)
+ c.fillStyle='#624474';c.fillRect(X-115,Y-151,230,302)
+ c.fillStyle=ink;c.fillRect(X-112,Y-148,224,296)
+ label('骑 手 车 库',X,Y-126,16,gold)
+ label('×',X+92,Y-127,19,white)
+ label('已送 '+fleet.deliveries+' 单    /    空翻 '+fleet.spins+' 圈',X,Y-102,10,white)
+ p.clearRect(0,0,W,H);oval(X,Y-7,55,5,'#624474')
+ p.save();p.translate(X,Y-8);p.scale(1.42,1.42);bike(0,0,0);p.restore();c.drawImage(layer,0,0)
+ for(let d of [-1,1])chip(X+d*84,Y-46,32,d<0?'‹':'›','#533766',white,20)
+ for(let j=0;j<4;j++){c.fillStyle=i===j?paint:'#755681';c.fillRect(X-26+j*14,Y+6,10,3)}
+ label(name,X,Y+30,19,paint)
+ label(perk,X,Y+55,12,white)
+ label(open?i===fleet.selected?'当前座驾':'已解锁':need+' 解锁',X,Y+79,11,open?mint:gold)
+ chip(X,Y+113,152,open?i===fleet.selected?'返回赛道':'骑这辆出发':'返回赛道',open?paint:'#b2a3bf',ink,13)
+}
+function chooseRide(){if(available(previewBike))changeRide();else garage=false}
+function menuTap(X,Y){
+ let u=X-W/2,j=Y-H/2
+ if(garage){
+  if(abs(j+46)<32&&abs(u)>52)browse(u<0?-1:1)
+  else if(abs(j-113)<20&&abs(u)<84)chooseRide()
+  else if(j< -106||abs(u)>115||j>151)garage=false
+  return true
+ }
+ if(mode==='ready'&&abs(Y-(H-(mobile?min(72,H*.13):49)-39))<16&&abs(u)<109){
+  if(u<0)openGarage();else shuffleRoute()
+  return true
+ }
+ if((mode==='done'||mode==='failed')&&abs(j-119)<19&&abs(u)<111){
+  if(u< -37)reset()
+  else if(u<37){reset();openGarage()}
+  else shuffleRoute()
+  return true
+ }
+ return false
+}
+
 function render(){
  let width=W,tall=H,zoom=cam
  p.save();p.scale(zoom,zoom)
@@ -860,6 +1052,7 @@ function render(){
   p.restore()
  }
  scenery(base,bx)
+ climate()
  trackFX(base,bx)
  if(height(x)>-200)oval(bx,base-height(x)+1,24,2,'#28193488')
  for(let i=0;i<6&&v>30&&ground;i++){let j=(clock*4+i/6)%1;oval(bx-24-j*30,base-y-3-j*8,round(3-j*3),round(2-j*2),'#ffce9a')}
@@ -886,17 +1079,20 @@ function render(){
  let mid=W/2,B=H-(mobile?min(72,H*.13):49)
  if(mode=='ready'){
  intro()
+ chip(mid-54,B-39,104,'车库 · '+vehicles[fleet.selected][0],ink,mint,10)
+ chip(mid+54,B-39,104,'换图  #'+routeId,ink,gold)
  p.clearRect(0,0,W,H);let z=round(mid)-75
  panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
  for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
  c.drawImage(layer,0,0);label('按住蓄力',mid+12,B-1,18,ink)
  label('按住 3 秒弹射   ·   8 连自动暴走',mid,B+35,10,white,1)
+ if(garage)showroom()
  }else if(mode==='launch'){
  launchPanel(mid,B)
  }else if(mode=='run'){
  guidance(bx,base)
  meter(mid,B)
- orderHUD()
+ orderHUD();weatherHUD()
  }else if(mode=='pause'){
  c.fillStyle='#211731bb';c.fillRect(0,0,W,H)
  label('已暂停',mid,H/2-57,27,gold,3)
@@ -906,7 +1102,8 @@ function render(){
  }else receipt()
 }
 function press(){
- if(mode=="failed"||mode=="done")reset()
+ if(mode==='done')shuffleRoute()
+ if(mode==='failed')reset()
  if(mode=='pause'){mode=t?'run':'ready';return}
  if(mode=='ready'){mode='launch';launchTime=launchPower=0;tone(480)}
  return true
@@ -917,6 +1114,7 @@ function sound(){if(!ac&&window.AudioContext)ac=new AudioContext();if(ac?.state=
 canvas.onpointerdown=e=>{
  sound()
  let u=W-e.clientX*W/innerWidth,j=e.clientY*H/innerHeight,h=mobile?12:16
+ if(menuTap(W-u,j))return
  if(mode=='pause'&&abs(u-W/2)<45&&abs(j-H/2-98)<17){reset();return}
  if(j<h+29&&u<h+58&&mode!='done'&&mode!='failed'){
  if(u>h+27){mute=!mute;tone(700)}else if(mode=='ready'){mode='pause'}else pause()
@@ -926,7 +1124,18 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{if(pointer===e.pointerId){let reach=min(65,innerWidth*.125);drag=clamp((e.clientX-startX)/reach,-1,1);startX=e.clientX-drag*reach}}
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(pointer===e.pointerId)release()}
 oncontextmenu=e=>e.preventDefault()
-onkeydown=e=>{if(e.repeat)return;sound();if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
+onkeydown=e=>{if(e.repeat)return;sound()
+ if(garage){
+  if(e.code==='ArrowLeft'||e.code==='ArrowRight')browse(e.code==='ArrowLeft'?-1:1)
+  if(e.code==='Space'||e.code==='Enter')chooseRide()
+  if(e.code==='Escape'||e.code==='KeyG')garage=false
+  return
+ }
+ if(['ready','failed','done'].includes(mode)){
+  if(e.code==='KeyN'){shuffleRoute();return}
+  if(e.code==='KeyG'){reset();openGarage();return}
+ }
+ if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
 onkeyup=e=>keys[e.code]=false
 onblur=()=>{if(mode=='run'||mode=='launch')pause();motor()}
 let last=performance.now(),buffer=0
