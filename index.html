@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.1</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -160,9 +160,20 @@ function release(){fingers.clear();gas=brake=false;drag=0;pointer=null}
 function weightTransfer(dt,hill,throttle){
  let speed=clamp((v-100)/170,0,1.4),rise=max(0,sin(hill)),drop=max(0,-sin(hill))
  let drive=throttle?1:0,brakingForce=braking()?1:0
- let load=speed*(x<620?.74:1)*(rise*(.34+drive*1.37*(1+.01*tune[0]))-drop*(.40+brakingForce*2.55+max(0,lean)*.65))
+ let load=speed*(x<620?.74:1)*(rise*(.34+drive*1.04*(1+.01*tune[0]))-drop*(.40+brakingForce*2.55+max(0,lean)*.65))
  // Leave some travel for the rider to counter a high-speed pitch-up.
+ // On a climb a short tap shifts the rider before it lifts the wheel.
+ let back=max(0,-lean)
  let target=load-lean*(.26+abs(load)*(load*lean>0?.58:.28))
+ if(rise>0){
+  let uphill=clamp(rise*5,0,1)
+  let pull=back*(.26+load*.28)
+  const held=clamp((backTime-.15)/.32,0,1)
+  const steep=clamp((hill-.45)/.4,0,1)
+  const fastClimb=clamp((v-215)/85,0,1)
+  const compression=.22+(.39-.23*fastClimb)*steep
+  target-=uphill*(pull*.88*(1-held)+max(0,load-.52)*compression)
+ }
  // A rider shifting forward unloads a raised front end faster than it rises.
  let settling=pitch>0&&target<pitch
  pitchRate+=dt*((settling?88:66)*(target-pitch)-(pitch>0?15:12)*pitchRate)
@@ -172,17 +183,23 @@ function airControl(dt,h,target){
  const stick=steering(),dir=abs(stick)>.1?stick:0
  let clearance=y-h
  let reverse=dir*spin>0
- turnTime=dir&&!reverse?min(.55,turnTime+dt*airScale):0
+ turnTime=dir&&!reverse?min(.55,turnTime+dt*(dir<0?1:airScale)):0
  let turn=dir?-dir*(6.4+turnTime*6)*(1-.01*tune[1])*(ride===2?1.12:1):0
- // Soften a rearward tap, reaching the full stunt rate after 120 ms.
- if(dir<0)turn*=.66+.34*min(1,turnTime/.12)
+ // Keep the first 160 ms of rear input independent of vehicle speed.
+ if(dir<0){
+  const ramp=clamp((turnTime-.16)/.18,0,1), blend=ramp*ramp*(3-2*ramp)
+  // A nose-down rider can still pull out of a dive with manual input.
+  const liftNose=clamp((-wrap(a)-.22)/.45,0,1)
+  const trim=(.38+.12*min(1,turnTime/.16)+.44*liftNose)/airScale
+  turn*=trim+(1.09-trim)*blend
+ }
  if(!dir){
   let assist=vy<0&&clearance<max(40,-vy*.23)&&h>-150
    // Rear-wheel torque persists in flight. Closing the throttle lets the bike settle.
    const power=(gas||keys.Space)&&!braking(),speed=clamp(v/270,.4,1.45)
-   let torque=braking()?-2.7:power?speed*1.16:0
+   let torque=braking()?-2.7:power?speed*1.02:0
    let error=wrap(a-(assist?target:0))
-   let damping=power?(error>0?(assist?1.85:1.25):.98):assist?3.45:2.25
+   let damping=power?(error>0?(assist?2.08:1.38):.98):assist?3.45:2.25
    turn=torque-error*damping
  }
  spin+=(turn*airScale-spin)*min(1,dt*airScale*(reverse?62:dir?22:34))
@@ -248,8 +265,8 @@ function breakChain(){
  tier=max(0,tier-2);hold=tier?6:0
  trip.boosting=false;rage=bonusTime=boost=pumpGrace=charge=0
 }
-let pitch=0,pitchRate=0,tipCause=''
-function resetRide(){pitch=pitchRate=0;tipCause='' ;slip=0;grip=1;restart8();release();energy=turnTime=shock=rear=ring=0
+let backTime=0,pitch=0,pitchRate=0,tipCause=''
+function resetRide(){backTime=pitch=pitchRate=0;tipCause='' ;slip=0;grip=1;restart8();release();energy=turnTime=shock=rear=ring=0
  tier=hold=bonus=bonusTime=0;lastWheel=-300
 
  pumpGrace=charge=kick=wheel=freeLift=liftV=rumble=0
@@ -666,6 +683,7 @@ function step(dt){
   if(slip>.26&&v>20)trip.skid+=dt
   grip=clamp((1+.04*tune[2])*(1-pace*(1.13-slick))*(1-slip*.64),.28,1)
  }else{grip=1;slip=max(0,slip-dt*2)}
+ backTime=ground&&steering()<-.1?backTime+dt:0
  if(ground)weightTransfer(dt,hill,throttle)
  let extra=pump(dt,hill)
  let acc=ground?((throttle?(201.6+16*tier+(ride===3?24:0))*(1+.05*tune[0])*(1-pen[0])-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
@@ -721,7 +739,8 @@ function step(dt){
   }
  }
  if(ground){
-  flight=null;air=0;y=h;vy=v*Math.tan(target);let pose=target-lean*(pressing?.06:.27)+pitch+clamp(acc*.00045,-.15,.12)+rear*.85
+  flight=null;air=0;y=h;vy=v*Math.tan(target);let pose=target-lean*(pressing?.06:.27)+pitch+clamp(acc*.00045,-.15,.12)+rear*.53
+  if(lean<0&&target>0)pose+=lean*.16*clamp(target*4,0,1)
   a=pose+wrap(a-pose)*max(0,1-dt*(20+24*grip-11*slip));spin=0
   if(v>95&&(abs(a-target)>1.27||abs(a)>1.7)){
    tipCause=a>0?'车头抬太高，上坡前倾或松油':'下坡少捏刹车，后倾稳住车尾'
@@ -1118,7 +1137,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19',W-left-73,left+12,9,white,1)
+ label('V19.1',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
