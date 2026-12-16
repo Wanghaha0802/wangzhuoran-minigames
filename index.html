@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.8</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V20</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -87,6 +87,8 @@ const reviews={
 }
 const weddingLines=['婚礼蛋糕碎成这样，你是前任派的？','新人还没切蛋糕，你替全村切完了。','蛋糕摔成喜饼，你还挺懂婚俗。']
 function customerReview(won){
+ if(job.leg&&kind===5&&won&&t<=limit&&quality()>=90)return '五层蛋糕都在，你扶着跑来的？'
+ if(job.leg&&kind===5&&failure==='餐品全损')return book.serial%2?'五层蛋糕只剩地基了，打算盖楼？':'说好五层，你把它摊成了煎饼？'
  const q=quality(),wedding=job.risk&&kind===5
  if(failure==='餐品全损'){
   const pool=wedding?weddingLines:reviews.empty[kind]
@@ -214,6 +216,8 @@ function weightTransfer(dt,hill,throttle){
   target-=uphill*(pull*.88*(1-held)+max(0,load-.52)*compression)
  }
  // A rider shifting forward unloads a raised front end faster than it rises.
+ target+=trip.load.mass*(trip.load.slide*-.042-trip.load.tilt*.31)
+ if(kind===11||kind===9)target+=wave*.22
  let settling=pitch>0&&target<pitch
  pitchRate+=dt*((settling?88:66)*(target-pitch)-(pitch>0?15:12)*pitchRate)
  pitch+=pitchRate*dt
@@ -241,6 +245,8 @@ function airControl(dt,h,target){
    let damping=power?(error>0?(assist?2.08:1.38):.98):assist?3.45:2.25
    turn=torque-error*damping
  }
+ if(!trip.load.free)turn=turn/(1+trip.load.mass*.5)-trip.load.tilt*trip.load.mass
+ if(kind===7)turn+=windDrag(x)*.022
  spin+=(turn*airScale-spin)*min(1,dt*airScale*(reverse?62:dir?22:34))
  a+=spin*dt
 }
@@ -257,6 +263,7 @@ function launchStep(dt){
  launchTime=launchDuration
  startedFull=launchPower>=1
  if(!book.active){
+  if(job.leg)startSeries()
   book.active={id:book.serial+1,job,route:routeId,profile:courseProfile,ride};save()
  }
  mode="run";syncFingersIfHeld()
@@ -299,9 +306,12 @@ function trick(name,points,impulse){
  burst(impulse+tier*4)
  bonus=round(v*.36)-round(old*.36);bonusTime=1.05
  tone(440+tier*83,.18)
+ if(tier===8&&!rage&&health[5]&&!trip.autoRage&&!braking()){
+  trip.autoRage=true;energy=100;nitro()
+ }
 }
 function breakChain(){
- tier=max(0,tier-2);hold=tier?6:0
+ trip.autoRage=false;trip.streak=0;tier=max(0,tier-2);hold=tier?6:0
  trip.boosting=false;rage=bonusTime=boost=pumpGrace=charge=0
 }
 let backTime=0,pitch=0,pitchRate=0,tipCause=''
@@ -318,7 +328,7 @@ function burst(amount){
 }
 function pump(dt,hill){
  const downhill=max(0,-sin(hill))
- pressing=ground&&!braking()&&v>50&&downhill>.065&&lean>.23
+ pressing=ground&&!braking()&&v>50&&downhill>.065&&lean>.23&&steering()>.18
  if(braking()){charge=0;return 0}
  if(pressing)charge=min(1,charge+dt*(3+downhill)*lean)
  else if(charge>0){
@@ -329,7 +339,7 @@ function pump(dt,hill){
     pumpGrace=.48
     let before=v
     trick(grade,rank===2?2:1,0)
-    v=min(topSpeed,before*(1+gain/100*(ride===5?1.1:1)*(1-.02*tune[3])));bonus=round((v-before)*.36)
+    v=min(topSpeed,max(v,before*(1+gain/100*(ride===5?1.1:1)*(1-.02*tune[3]))));bonus=round((v-before)*.36)
     gain=round((v/before-1)*100)
     if(rank===2){
      ring=1
@@ -348,6 +358,8 @@ function juice(dt){
  let speed=clamp((v-45)/230,0,1)
  let aim=1.12-.21*speed-.12*clamp((v-235)/170,0,1)-.08*kick-(boost?.035:0)
  if(rage)aim-=.11
+ if(!ground&&y>80)aim-=.085
+ aim=max(.57,aim)
  cam+=(aim-cam)*(1-exp(-dt*(kick>.5?12:4)))
  if(v>235&&!fast){fast=true;if(flash<.12)feedback('极速突破！',gold,1)}
  if(v<195)fast=false
@@ -417,6 +429,23 @@ const foods=['珍珠奶茶','炸鸡全家桶','海鲜汤面','冰淇淋圣代','
 const pricesFood=[100,80,120,150,180,230]
 const hints=['控好油门，别洒出珍珠','重摔会震飞鸡块','汤碗怕急刹，提前松油','35 秒后开始融化','顺坡落地，保住十枚蛋','别长时间歪斜或倒挂']
 const jokes=['哥，这是奶茶还是奶盖？','全家桶怎么就剩桶了？','我点的汤面，送成了拌面。','我什么时候点的奶昔？','还差一步，帮我下锅吧。','三层变一层，蜡烛倒还站着。']
+const extraMenu=[
+ ['汉堡套餐','汉堡会滑层，轻踩刹车','牛肉饼自己下车了。','汉堡拆解师','面包和肉分开送，组装费谁付？','芝士去贴马路了？','我的汉堡怎么成了肉夹馍？','面包和肉居然还在一起！'],
+ ['巨型披萨','侧风会掀披萨，空中收油','披萨准备起飞了！','飞盘运动员','披萨飞这么远，狗都没追上。','披萨飞走了，盒子给我垫桌脚？','披萨边让风啃了？','披萨居然没变飞盘。'],
+ ['两箱啤酒','车重刹得慢，提前减速','这一路泡沫挺多啊。','开瓶大师','整条街都干杯了，唯独我空杯。','酒都洒了，瓶盖倒是挺整齐。','我订了两箱，你喝了一箱？','酒都在，今晚你坐主桌。'],
+ ['活鱼水箱','鱼会蹦，稳住水箱','这鱼抢着当骑手呢！','放生大使','谢谢你，替我把晚饭放生了。','鱼自己游过来都比你靠谱。','水只剩半缸，鱼改练憋气？','鱼活着，你也活着，真好。'],
+ ['十层外卖盒','高处易滑，别猛加速','最上面那盒想单飞！','散装配送员','每层楼捡一盒，你倒挺会分餐。','十盒饭全送给减速带了？','说好十盒，剩下的算公摊？','十层没倒，你练过杂技吧？'],
+ ['超大火锅','汤汁会带偏重心，慢收油','这锅已经开始涮骑手了。','人间撒料机','鸳鸯锅呢？怎么只剩个分隔线？','这一公里的路都能涮毛肚了。','汤底去哪了，改吃干锅？','这锅稳得连葱花都没晕车。']
+]
+for(const [name,hint,joke,title,q1,q2,damaged,good] of extraMenu){
+ foods.push(name);hints.push(hint);jokes.push(joke);ruinedTitles.push(title);reviews.empty.push([q1,q2])
+ reviews.crash.push(name+'还没上桌，你先躺平了？')
+ reviews.water.push(name+'要走水路，船呢？')
+ reviews.quit.push(name+'都没喊累，你先下班了？')
+ reviews.late.push('等你这份'+name+'，我都吃完下顿了。')
+ reviews.damaged.push(damaged);reviews.scuffed.push(joke);reviews.good.push(good)
+}
+
 const specials=[
  [3,'急送圣代',360,180,45,75],[2,'宴会汤面',480,240,50,80],
  [4,'十枚鲜蛋',650,320,52,90],[5,'婚礼蛋糕',900,450,50,90]]
@@ -424,7 +453,7 @@ const six=(n=0)=>Array(6).fill(n)
 function factory(){return {hp:six(100),own:six(),lvl:six()}}
 // Vehicle ids are persisted. Keep the loaner at 4 even though it is displayed last.
 vehicles.push(
- ['应急小电驴','#abc8ec','#476386','免维修 · 仅接日常单','欠款或自有车全停驶时可借'],
+ ['应急小电驴','#abc8ec','#476386','免维修 · 不可接挑战单','欠款或自有车全停驶时可借'],
  ['小核','#bac7e3','#485372','曜石黑  ·  压坡加速收益 +10%','初始车辆'],
  ['小九','#f4faff','#3acfeb','云朵白  ·  湿地抓地力 +8%','初始车辆'],
  ['小牛','#cee6ff','#557ebf','冰川蓝  ·  货损 −8%','初始车辆'],
@@ -437,12 +466,12 @@ vehicles.push(
 )
 const garageOrder=[0,5,6,7,8,9,10,11,12,13,4]
 const shopPrices={10:3000,11:5000,12:8000,13:15000}
-const slot='tea-courier-v198',legacySlot='tea-courier-v19'
+const slot='tea-courier-v20',legacySlot='tea-courier-v19'
 let migrating=false,refund=0
 let book={rev:0,wallet:0,normal:0,insured:0,serial:0,bag:[],last:-1,bikes:vehicles.map(factory),fleet,best}
 let dirty=false,stale=false
 try{
- let raw=localStorage.getItem(slot)
+ let raw=localStorage.getItem(slot)||localStorage.getItem("tea-courier-v198")
  if(!raw){raw=localStorage.getItem(legacySlot);migrating=!!raw}
  if(raw){book=JSON.parse(raw);fleet=book.fleet;best=book.best}
 }catch{dirty=true}
@@ -478,6 +507,81 @@ function reward(win){
  fleet.deliveries+=Number(win);fleet.spins+=flips
  unlocks=[]
 }
+// A survival dispatch is fixed until delivered, abandoned or cashed out.
+// Ordinary offers, including a pending challenge, stay in their own queue.
+const survivalMenu=[
+ [0,100,'珍珠奶茶'],[6,120,'汉堡套餐'],[2,180,'海鲜汤面'],[4,250,'一盒鸡蛋'],
+ [7,300,'巨型披萨'],[8,400,'两箱啤酒'],[9,500,'活鱼水箱'],[5,650,'五层蛋糕'],
+ [10,800,'十层外卖盒'],[11,1000,'超大火锅']
+]
+const stages=['热身坡道','连环飞跃','逆风断崖','暴雨深谷','极限速降','地狱混合']
+function difficulty(n){return n<=3?0:n<=6?1:n<=10?2:n<=15?3:n<=20?4:5}
+function multiplier(n){return n<3?1:n<6?1.2:n<10?1.5:n<15?2:n<20?2.5:3}
+function drawLeg(n,last=-1){
+ const stage=difficulty(n)
+ const pool=survivalMenu.slice(max(0,stage-1),[4,6,8,10,10,10][stage]).filter(([k])=>k!==last)
+ const [kind,price,name]=pool[floor(Math.random()*pool.length)]
+ return {kind,price,name,route:drawRoute(),leg:n,stage,mult:multiplier(n),seconds:[60,58,56,55,53,51][stage],fee:120,risk:false}
+}
+function startSeries(){
+ if(!book.run)book.run={n:0,base:0,pot:0,spins:0,peak:0,meters:0,catches:0,low:100}
+}
+function station(){return !!book.run&&book.run.n>0&&book.run.n%5===0}
+function garageAllowed(){return !book.run||station()||book.run.n===0}
+function survivalMode(enabled){
+ if(book.active||book.run||mode!=='ready')return
+ book.endless=enabled
+ if(enabled&&!book.nextRun)book.nextRun=drawLeg(1)
+ save();loadOrder();tone(enabled?820:570)
+}
+function finishSeries(s,failed){
+ const record=book.survivalBest||{n:0,meters:0,income:0}
+ s.closed=true;s.keep=failed?round(s.pot*.3):s.pot;s.lost=s.pot-s.keep
+ s.income=s.base+s.keep
+ s.title=failed&&s.base+s.pot>=10000?'一夜回到解放前':failure==='餐品全损'?'空气配送专家':
+ failed&&!s.n?'试用期都没过':s.low===1?'舌尖上的残留':s.n>=20?'城市传说':
+ s.broken?'移动报废场':s.n>=10?'站长的亲儿子':s.spins>=5?'外卖界体操冠军':
+ s.catches?'空中接餐王':s.n>=5?'全城熟路':failed?'带薪试摔员':'见好就收'
+ s.pb=s.n>record.n||s.meters>record.meters||s.income>record.income
+ s.record=book.survivalBest={n:max(s.n,record.n),meters:max(s.meters,record.meters),income:max(s.income,record.income)}
+ best.titles=best.titles||[]
+ if(!best.titles.includes(s.title))best.titles.push(s.title)
+ book.run=null
+}
+function seriesBill(win,calc,wear){
+ const run=book.run
+ run.peak=max(run.peak,peak);run.spins+=flips;run.catches+=trip.catches
+ run.meters+=round(min(x,end)/10)
+ run.broken ||= health.some((h,i)=>h===0||wear[i]===h)
+ const s={...run,stunt:0,extra:0,delta:0}
+ if(win){
+  s.n++;s.base+=job.price;s.low=min(s.low,quality())
+  s.stunt=trip.pay;s.extra=round(job.price*(job.mult-1));s.delta=s.stunt+s.extra
+  s.pot+=s.delta
+  book.run={...s}
+  Object.assign(calc,{waive:false,rows:[['配送费',job.price]],total:job.price})
+ }else{
+  // Apply the debt floor to the order itself, then return the surviving bonus.
+  s.base+=calc.total
+  finishSeries(s,true)
+  calc.total+=s.keep
+  calc.rows.push(['保留奖金',s.keep])
+ }
+ return s
+}
+function requestCashout(){
+ if(!book.run?.n||book.active||mode==='launch'||stale)return
+ ask('现在收工？','奖金 '+book.run.pot+' 全部到账 · 连单重置','确认收工',()=>{
+  if(!book.run?.n||book.active||stale)return
+  const s={...book.run}
+  finishSeries(s,false)
+  book.wallet+=s.keep
+  book.lastBill.series=s
+  book.nextRun=drawLeg(1,book.lastBill.job.kind)
+  bill=book.lastBill;mode='done';garage=history=false;skipped=true;save();tone(1050)
+ })
+}
+
 function nextFood(){
  if(!book.bag.length){
   // Draw a weighted bag without adjacent repeats, including across refills.
@@ -519,14 +623,109 @@ if(migrating){
 if(!book.offer){deal();save()}
 else if(!book.offer.route){book.offer.route=book.active?.route??drawRoute();save()}
 let job,kind,ride,tune,health,pen,protection,trip,bill,receiptAt=0
+// Rack coordinates use positive x forward and positive y upward.
+// A sprung platform supports the load until it lifts clear of the rack.
+const massTable=[.06,.09,.12,.05,.12,.18,.07,.10,.36,.24,.17,.32]
+function newLoad(){
+ return {mass:massTable[kind],slide:0,vx:0,tilt:0,omega:0,z:0,vz:0,
+  free:null,cool:0,tilts:[],loose:[],strain:0,fish:0,jerk:0}
+}
+function tiers(){
+ return kind===5?(job.leg?5:3):kind===10?10:kind===8?2:kind===6?5:1
+}
+function loadCount(){
+ return max(0,Math.ceil((1-loss)*tiers()-1e-6))
+}
+function losePiece(amount){
+ const m=trip.load
+ if(m.cool>0||quality()===0)return
+ m.cool=.72;trip.hit=t
+ m.loose.push({u:-32,z:34,vel:-max(55,v*.55),up:84,life:0,theta:a})
+ if(kind===4){trip.eggs+=max(1,round(amount*10));loss=min(1,floor(trip.eggs+1e-8)/10)}
+ else loss=min(1,loss+amount)
+ splash+=.22;tone(142);feedback('甩飞了！收油稳车',peach,3)
+}
+function loadPhysics(dt,acc){
+ const m=trip.load,n=loadCount(),tower=kind===5||kind===10
+ m.cool=max(0,m.cool-dt)
+ for(const q of m.loose){
+  q.u+=q.vel*dt;q.up-=330*dt;q.z+=q.up*dt;q.life+=dt;q.theta+=dt*6
+ }
+ m.loose=m.loose.filter(q=>q.life<1.1)
+ if(kind===9){
+  m.fish=max(0,m.fish-dt)
+  if(!m.fish&&floor((t-dt)/3.7)<floor(t/3.7)){
+   m.fish=.75;m.omega+=sin(t)*2.8;rate+=sin(t)*3.4;m.vz+=32
+  }
+ }
+ const accel=clamp(acc/300,-1.35,1.35),side=ground?sin(a):.12*sin(a)
+ const push=-accel-.86*side-(kind===9||kind===11?.58*wave:0)
+ const flex=(tower?1.22:kind===6?1.14:.8)*(1-.04*tune[4])
+ const impulse=m.jerk;m.jerk=0
+ m.vx+=dt*(push*122*flex-m.slide*29-m.vx*6.5)+impulse
+ m.slide=clamp(m.slide+dt*m.vx,-10,10)
+ m.omega+=dt*(push*11*flex-39*m.tilt-6*m.omega)+impulse*.04
+ m.tilt=clamp(m.tilt+dt*m.omega,-.74,.74)
+ m.vz+=dt*((ground?-215:12)-m.z*66-6*m.vz)
+ m.z+=m.vz*dt
+ if(m.z<0){m.z=0;m.vz=abs(m.vz)*.19}
+ // Each upper layer follows its neighbour with a delay.
+ for(let i=0;i<n;i++){
+  const k=m.tilts[i]??(m.tilts[i]={pos:0,speed:0})
+  const prev=i?m.tilts[i-1].pos:0
+  k.speed+=dt*((prev-k.pos)*86-k.speed*10+push*(kind===10?43:72)+m.omega*7)
+  k.pos=clamp(k.pos+dt*k.speed,-10,10)
+ }
+ if(!m.free&&ground&&n>1){
+  const offset=abs(m.slide+m.tilt*9+m.tilts[n-1].pos*.55)
+  m.strain=max(0,m.strain+dt*(offset>10.7?1:-.65))
+  if(m.strain>.22){m.strain=0;losePiece(1/tiers())}
+ }
+ if(m.free){
+  const f=m.free
+  f.age+=dt;f.arc=max(f.arc,abs(a-f.angle))
+  // World-space ballistic motion. A slack strap limits drift on a long jump.
+  f.dx+=dt*(windDrag(x)*.24-7*(f.u+32)-2.5*(f.dx-v))
+  f.u+=(f.dx-v)*dt
+  f.dy+=dt*(-gravity()*airScale**2+lift(x+f.u,f.y,v)*airScale**2)
+  f.y+=f.dy*dt
+  if(f.y<y+37){f.y=y+37;f.dy=max(f.dy,vy)}
+  if(f.y>y+90){f.y=y+90;f.dy=min(f.dy,vy)}
+  const aligned=abs(wrap(a-(ground?slope(x):0)))<.38&&abs(f.u+32)<17
+  if(f.arc>2.2&&f.y>y+38)f.y=max(y+38,f.y-120*dt)
+  if(aligned&&f.arc>3.95&&f.age>.31&&f.y-y<55){
+   m.free=null;m.cool=.36;m.vz=24;trip.catches++;earn(35);ring=1
+   feedback('空中接住！ +35',mint,3);tone(1260,.13)
+  }else if(ground){
+   if(!aligned)losePiece(tiers()>1?1/tiers():kind===4?.3:1)
+   m.free=null;m.vz=32
+  }
+ }else if(!ground&&air>.11&&abs(spin)>3.6&&abs(wrap(a))>1.16&&turnTime>.12&&m.cool<=0){
+  m.free={age:0,arc:0,angle:a,u:-31,dx:v,y:y+41,dy:vy+58}
+ }
+ if(kind===11||kind===9){
+  const surge=max(0,abs(wave)*.87+splash*.7+invertedTea()*.46-.39-loss*.5)
+  loss=min(1,loss+dt*surge*protection*.94)
+ }
+}
+function freightImpact(impact,error){
+ const m=trip.load
+ m.vz+=min(80,max(0,impact)*(.045+.18*min(error,1)))
+ m.jerk=clamp(impact*.085,-28,28)*Math.sign(a-slope(x))
+ if(error>.61&&impact>185){
+  if(kind===7)losePiece(.15*protection)
+  if(kind===8&&error>.76||kind===10||kind===6)losePiece(1/tiers())
+ }
+}
+
 function selectJob(){
- job=book.active?.job||(book.risky&&book.special)||book.offer
+ job=book.active?.job||(book.endless&&book.nextRun)||(book.risky&&book.special)||book.offer
  kind=job.kind;limit=job.seconds;ride=book.active?.ride??fleet.selected
  const car=book.bikes[ride]
  tune=car.lvl.slice();health=car.hp.slice()
  pen=health.map(q=>q>=60?0:q>=30?.05:.12)
  protection=(ride===7?.92:1)*(1-tune[4]*.05)*(health[4]?1+pen[4]:1.25)
- trip={pay:0,chain:false,lastPump:-Infinity,gas:0,skid:0,wear:six(),slams:0,tilt:0,eggs:0,hit:-5,boosting:false}
+ trip={load:newLoad(),catches:0,perfects:0,slow:0,slowUsed:false,streak:0,pay:0,chain:false,lastPump:-Infinity,gas:0,skid:0,wear:six(),slams:0,tilt:0,eggs:0,hit:-5,boosting:false}
 }
 function eligible(o){
  return !o.risk||fleet.selected!==4&&book.wallet>=max(0,o.fee-300)
@@ -543,7 +742,7 @@ function hardLanding(){
  trip.slams++;trip.wear[3]+=high?5:3;trip.wear[4]+=high?4:2;trip.hit=t
  if(kind===1)loss+=protection*(high?.18:.08)
  if(kind===4){trip.eggs+=protection*(high?3:1);loss=floor(trip.eggs+1e-8)/10}
- if(kind===5)loss+=protection*.1
+ if(kind===5)loss+=protection*(job.leg?.05:.1)
  loss=min(1,loss)
 }
 function cargoStep(dt){
@@ -551,7 +750,7 @@ function cargoStep(dt){
  if(kind===5){
   let angle=abs(wrap(a))
   trip.tilt=angle>PI/4?trip.tilt+dt:0
-  if(trip.tilt>.25+1e-8)loss=min(1,loss+dt*protection*(angle>PI/2?.4:.2))
+  if(trip.tilt>(job.leg?.34:.25)+1e-8&&!trip.load.free)loss=min(1,loss+dt*protection*(angle>PI/2?.4:.2))
  }
  if(quality()>0&&job.risk&&!trip.warn&&(quality()<job.minQ||kind===5&&trip.slams)){
   trip.warn=true;say('未达挑战要求',true)
@@ -585,18 +784,22 @@ function settle(win){
  if(!book.active||book.active.id<=book.serial)return
  let calc=payroll(job,quality(),t,win?'':failure,v*.36,!!rage,x/end)
  if(calc.waive)book.insured++
- if(win&&!job.risk)book.normal++
+ if(win&&!job.risk&&!job.leg)book.normal++
  const damaged=failure==='翻车'||failure==='落水'
  const crash=[4,3,4,6,5,2]
  const usage=[Number(trip.gas+1e-8>=25),0,floor(trip.skid+1e-8),0,0,0]
  let wear=trip.wear.map((n,i)=>ride===4?0:min(20,health[i],n+usage[i]+(damaged?crash[i]:0)+(win&&i<3?1:0)))
  book.bikes[ride].hp=health.map((q,i)=>q-wear[i])
+ const series=job.leg?seriesBill(win,calc,wear):null
  book.wallet+=calc.total
  skipped=false;details=false;history=false;book.serial=book.active.id
- bill={...calc,job,q:quality(),wear,ride,fail:failure,award,quote,goal,flips,peak,unlocks,newPB,route:routeId,time:t,progress:floor(100*min(1,x/end)),slams:trip.slams,pay:trip.pay}
+ bill={...calc,series,catches:trip.catches,job,q:quality(),wear,ride,fail:failure,award,quote,goal,flips,peak,unlocks,newPB,route:routeId,time:t,progress:floor(100*min(1,x/end)),slams:trip.slams,pay:trip.pay}
  receiptAt=performance.now();book.lastBill=bill
- book.active=null;book.last=book.offer.kind
- autoRide();deal();save()
+ book.active=null
+ autoRide()
+ if(series)book.nextRun=drawLeg(win?series.n+1:1,kind)
+ else{book.last=book.offer.kind;deal()}
+ save()
 }
 const courseProfile=2
 const terrain=new Float32Array(end+1000)
@@ -604,7 +807,9 @@ function segment(start,stop,fn){
  for(let i=start;i<=stop;i++)terrain[i]=fn((i-start)/(stop-start))
 }
 function roll(start,stop,low,high){segment(start,stop,u=>low+(high-low)*(.5-.5*cos(PI*u)))}
-function course(seed,profile=courseProfile){
+let gaps=[]
+function course(seed,profile=courseProfile,stage){
+ gaps=[]
  routeId=seed
  let state=seed
  const rng=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296)
@@ -688,10 +893,42 @@ function course(seed,profile=courseProfile){
  const cut=between(9800,9840),stepDown=between(10170,10200)
  spline([[9540,0],[9660,54],[cut,-53],[10020,summit],[stepDown,-9],[10310,45],[10460,0]])
  bowls.push(first,second,valley,exit,6510,saddle,7040,low,low2,8790,cut,stepDown)
+ if(stage!=null){
+  // Heights and storm patterns use the same RNG stream as this ticket.
+  const scale=[.67,.83,1,1.06,1.16,1.21][stage]
+  for(let i=0;i<end;i++)terrain[i]*=scale
+  if(stage===0)weatherPlan=[0,0,3,0,1,0]
+  if(stage===1)weatherPlan=[0,3,2,0,1,0]
+  if(stage>=2)weatherPlan[2]=1
+  if(stage>=3)weatherPlan[between(3,4)]=4
+  if(stage>=4){
+   let deep=between(55,73)
+   spline([[9540,0],[9630,86],[9850,-deep],[10030,135],[10250,-35],[10345,48],[10460,0]])
+   bowls=bowls.filter(b=>b<9540||b>10460).concat([9850,10250])
+  }
+  if(stage===5){
+   weatherPlan[between(1,2)]=pick([1,4])
+   const start=pick([1660,4370,8050]),stop=start===1660?2330:start===4370?5100:8890
+   bowls=bowls.filter(b=>b<start||b>stop)
+   waves(start,stop,between(3,4),45,between(70,91))
+  }
+  // Cut water only after an actual launch lip. The short far shore slopes down.
+  const shuffled=launchPads.slice()
+  for(let i=0;i<[0,0,1,2,3,4][stage];i++){
+   const from=shuffled.splice(between(0,shuffled.length-1),1)[0]
+   const to=from+between(185,212)+(stage-2)*30
+   const far=to+100
+   roll(to,far,between(26,48),terrain[far])
+   terrain.fill(-500,from+1,to)
+   gaps.push([from,to])
+   bowls=bowls.filter(b=>b<from||b>far)
+  }
+ }
+
 }
 function loadOrder(){
- if(book.active)course(book.active.route,book.active.profile??1)
- else course(book.offer.route)
+ const current=book.active?.job||(book.endless&&book.nextRun)||book.offer
+ course(book.active?.route??current.route,book.active?(book.active.profile??1):courseProfile,current.stage)
  reset()
 }
 function conditions(z){return weatherPlan[min(5,max(0,floor(z/2100)))]}
@@ -715,6 +952,7 @@ function height(z){
 }
 function slope(z){
  let h=height(z),l=height(z-1),r=height(z+1)
+ if(h< -200)return 0
  return Math.atan(l< -200?r-h:r< -200?h-l:(r-l)/2)
 }
 const wrap=q=>Math.atan2(sin(q),cos(q))
@@ -733,27 +971,34 @@ function land(target,impact){
  rumble=min(1,impact/210);splash+=rumble*.12;liftV=-140;for(let b of pearls)b.dz+=impact*.46
  let err=abs(wrap(a-target)),turns=round(a/(2*PI))
  shock=1
- let clean=cleanAngle(x,v)
+ // Unload the suspension before contact. A short coast widens the window,
+ // but cannot cancel an overturned chassis or catch detached freight.
+ const timed=coastTime>.065&&coastTime<.88&&!braking()
+ let clean=cleanAngle(x,v)+(timed?.105:0)
+ if(timed)impact*=.74
+ freightImpact(impact,err);if(checkCargo())return
  // A tilted contact unloads one wheel. Keep the skid after touchdown.
  if(err>clean){
   slip=max(slip,clamp((err-clean)*1.35+max(0,impact-160)*.001+(wet()?.1:0),0,1))
   splash+=slip*.27
  }
+ if(err>=clean)trip.streak=0
  if(turns&&abs(a-startAngle)>PI*1.5&&err<clean+.16){
-  earn([0,15,40,80][min(abs(turns),3)]);flips+=abs(turns);say("flip");trick(abs(turns)*360+'°空翻',2*abs(turns),78+18*abs(turns));boost=1.75
-  feedback((turns>0?'后空翻':'前空翻')+' '+360*abs(turns)+'°  ×'+tier,fireColor(),3)
+  const entrySpeed=v,gain=abs(turns)>1?.35:.15
+  earn([0,15,40,80][min(abs(turns),3)]);flips+=abs(turns);say("flip");trick(abs(turns)*360+'°空翻',2*abs(turns),0);v=min(topSpeed,max(v,entrySpeed*(1+gain)));bonus=round((v-entrySpeed)*.36);boost=1.75
+  feedback((turns>0?'后空翻':'前空翻')+' '+360*abs(turns)+'°  +'+round((v/Math.max(1,entrySpeed)-1)*100)+'%',fireColor(),3)
   tone(760,.18);setTimeout(()=>tone(1140,.22),95);splash+=.06;rate*=.2;return
  }
  a=target+wrap(a-target)
  if(err<clean){
-  if(air>.32){earn(5);trick(air>1.85?'飞跃':'完美落地',1,48);ring=1}
+  if(air>.32){if(timed)earn(5);trip.perfects++;trip.streak++;earn(5);trick(air>1.85?'飞跃':'完美落地',1,48);ring=1}
   else if(gas||keys.Space)burst(26)
-  feedback(air>1.85?'超远飞跃！':'完美落地',fireColor(),2)
-  tone(580+tier*35,.13);setTimeout(()=>tone(980,.18),85)
+  feedback(trip.streak>1&&air>.32?'完美连落 ×'+trip.streak:air>1.85?'超远飞跃！':'完美落地',fireColor(),2)
+  tone(580+min(9,trip.streak)*58,.13);setTimeout(()=>tone(980,.18),85)
   splash+=.05;rate*=.35
  }else if(a>target&&err<.48){
   rear=.32;wheel=.22;trick('后轮滑行',1,14);feedback('后轮滑行',mint,1);splash+=.1
- }else if(err<.29){v*=.91;splash+=.16;feedback('稳住了',gold,1)
+ }else if(err<(timed?.48:.29)){v*=timed?.97:.91;splash+=.16;feedback('稳住了',gold,1)
  }else{
   hardLanding();if(checkCargo())return
   say("slam");breakChain();v*=err>.75?.34:.61
@@ -764,7 +1009,7 @@ function land(target,impact){
 function step(dt){
  if(mode==='launch'){launchStep(dt);return}
  if(mode!='run'||checkCargo())return
- t=round((t+dt)*120)/120
+ trip.slow=max(0,trip.slow-dt);t=round((t+dt)*120)/120
  if(rage&&floor(t*7)!==floor((t-dt)*7))tone([147,220,294,440,330,294,220,330][floor(t*7)%8],.085)
  if(trip.boosting&&rage<=dt+1e-8){trip.wear[1]++;trip.boosting=false}
  rage=max(0,rage-dt);bonusTime=max(0,bonusTime-dt)
@@ -804,6 +1049,12 @@ function step(dt){
  if(!rage&&!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
  if(ground&&acc>0&&throttle)acc*=grip
  if(braking()){acc=ground?-(wet()?232:348)*(ride===12?.8:1)*grip*(1+.04*tune[2])*(1-pen[2])-48*sin(hill):-68;boost=0}
+ const m=trip.load
+ if(ground){
+  acc/=1+m.mass
+  if(kind===8&&braking())acc*=.76
+  if(kind===9||kind===11)acc-=wave*32
+ }else if(kind===7)acc+=windDrag(x)*1.4
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
@@ -813,6 +1064,7 @@ function step(dt){
  if(!ground&&fans.includes(ramp)&&y<164){fanHits++;vy=max(vy,50*airScale);kick=.7;tone(290,.26);feedback("气流接力！",mint,2)}
  if(ground&&(ramp||crest)){
   turnTime=0;airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
+  trip.slowUsed=false
   if(!ramp)vy=min(vy,42+max(0,pitch)*26)*(1-.01*tune[2])
   if(ramp){
    y=height(ramp)
@@ -826,12 +1078,15 @@ function step(dt){
     let runway=(ramp===launchPads[1]?490:415)/clamp(v,140,315)
     vy=min(110*runway-y/runway,min(204,reach/clamp(v,140,315),v*1.26)-lean*32)
    }
+   if(launchPads.includes(ramp))vy+=max(0,-lean)*20+min(1,pumpGrace*4)*13
    tone(380,.12)
   }
   vy*=airScale;spin=clamp(pitchRate,-3,3);pitch=pitchRate=0
  }
  if(!ground){
-  air+=dt;vy+=(lift(x,y,v)-gravity()-(steering()>.55?65:0))*airScale**2*dt;y+=vy*dt
+  air+=dt
+  if(!trip.slowUsed&&air>.55&&vy<=0&&y>132&&v>155){trip.slowUsed=true;trip.slow=.19;ring=1}
+  vy+=(lift(x,y,v)-gravity()-(steering()>.55?65:0))*airScale**2*dt;y+=vy*dt
   airControl(dt,h,target)
   let headX=x-25*sin(a),headY=y+25+24*cos(a)
   if((h< -200&&y<=-45)||(h>=-200&&height(ox)<-200&&y<h-7)){fail('落水');return}
@@ -906,7 +1161,7 @@ function teaStep(dt,acc){
  if(drops.length<35&&Math.random()<over*5)drops.push({s:inversion>.35?(Math.random()>.5?1:-1):wave>0?-1:1,u:0,k:Math.random()})
  }
  for(let d of drops)d.u+=dt;drops=drops.filter(d=>d.u<.48)
- cargoStep(dt)
+ loadPhysics(dt,acc);cargoStep(dt)
  if(checkCargo())return
  if(t>limit+(job.risk?0:20)+1e-7){fail('超时取消');return}
  if(x>=end&&ground){mode='done';result();release();tone(660,.3);setTimeout(()=>tone(880,.4),140)}
@@ -974,6 +1229,23 @@ function scenery(base,bx){
  }
  for(let j=0;j<6;j++){let n=floor((z+j%2*15)/31);if((z+j%2*15)%31!=0)r(i,Y+35+j*12,1,11,rand(n+j*61)>.55?'#493054':'#412d50')}
  }
+ for(const [start,stop] of gaps){
+  const l=round(start-scroll),u=round(stop-scroll)
+  if(u<0||l>W)continue
+  const top=round(base+45)
+  r(l,top,u-l,H,'#245282');r(l,top+9,u-l,34,'#347d99')
+  for(let i=max(l,0);i<min(W,u);i++){
+   let level=top+round(sin(i*.16+clock*5)*2)
+   r(i,level,1,9,'#3ed9d2');r(i,level,1,2,'#d3fff0')
+   if((i+floor(clock*28))%36<16)r(i,level+17+sin(.07*i)*3,1,2,'#65dada')
+  }
+  for(let i of [l,u]){
+   let h=base-height(i===l?start:stop)
+   r(i-2,h,4,top-h,ink)
+   for(let j=h;j<top-3;j+=9)r(i-1,j,2,4,gold)
+  }
+ }
+
  let f=end-scroll
  if(f<W+40){r(f,base-85,4,85,ink);for(let i=0;i<8;i++)for(let j=0;j<5;j++)r(f+i*5,base-85+j*5,5,5,(i+j)%2?ink:white)}
 }
@@ -1041,10 +1313,120 @@ function drawKit(id,body,shade){
   let q=(clock*1.7+i/3)%1;oval(-28-12*q,-12-14*q,round(q*4),round(q*4),'#433248b0')
  }
 }
+// Rear rack sprite set. The corner close-up and the live load share layer offsets.
+function drawFreight(close=false){
+ const m=trip.load,q=quality(),n=loadCount(),cream='#fff2ca',berry='#ff6680',teal='#44d5db'
+ if(!q)return
+ const offset=i=>round((m.tilts[i]?.pos||0)*(close?1:.82))
+ if(kind===0){
+  panel(-7,-18,14,18,'#b7f3fc',1)
+  for(let i=-5;i<=5;i++){
+   let h=round(clamp(q*.13+wave*i,1,15))
+   r(i,-h-1,1,h,'#efab67');r(i,-h-1,1,1,cream)
+  }
+  for(let i=0;i<pearls.length;i++)r(-5+i%5*2,-3-floor(i/5)*2,2,2,ink)
+  r(1,-22,2,6,berry);r(-8,-18,16,2,white);r(-5,-14,1,6,white)
+ }else if(kind===1||kind===2||kind===11){
+  const hot=kind===11,fried=kind===1,w=hot?14:10,h=fried?13:9
+  if(hot){panel(-18,-10,36,6,ink);r(-17,-8,34,2,gold)}
+  panel(-w,-h,2*w,h,fried?red:hot?'#cb4946':teal,1)
+  r(-w+1,-h+2,w*2-2,2,cream)
+  if(fried){
+   for(let i=0;i<Math.ceil(q/25);i++){let u=-7+i*4;line(u,-11,u+3,-18,cream,2);oval(u,-12,2,3,'#ff993a')}
+   r(-2,-8,4,4,gold)
+  }else{
+   oval(0,-h,w,4,ink);oval(0,-h,w-2,3,'#ee7234')
+   for(let i=-2;i<=2;i++)r(i*4,-h+wave*i,3,2,i%2?gold:'#a6e85c')
+   if(hot)r(-1,-h-3,2,7,cream)
+   for(let i=0;i<3;i++){
+    let f=(i/3+clock*.88)%1
+    r(i*7-8+sin(6*f)*2,-h-5-f*10,2,3,'#fffaddac')
+   }
+  }
+ }else if(kind===3){
+  panel(-8,-10,16,10,'#aa86e0',1);r(-7,-8,14,2,white)
+  for(let i=0;i<Math.ceil(q*.11);i++)r(-8+i/2+wave*2,-11-i,16-i,2,i%3?pinkCream:cream)
+ }else if(kind===4){
+  panel(-12,-7,24,7,'#bb7853',1)
+  for(let j=0;j<q/10;j++){
+   let u=-9+j%5*4,b=-6-floor(j/5)*4;oval(u,b,2,3,ink);oval(u,b,1,2,white)
+  }
+  r(-11,-5,22,2,gold)
+ }else if(kind===5||kind===10){
+  const cake=kind===5,step=cake?7:4
+  for(let i=0;i<n;i++){
+   const w=cake?13-i*2:12,u=offset(i),z=-(i+1)*step
+   r(u-w,z,w*2,step,ink)
+   r(u-w+1,z+1,w*2-2,step-1,cake?pinkCream:[teal,'#ff8b4a','#b08cf3'][i%3])
+   r(u-w+1,z+1,w*2-2,1,white)
+   if(cake){
+    r(u-w+1,z+4,w*2-2,1,cream)
+    for(let j=-1;j<=1;j++)r(u+j*(w-2),z-1,2,2,red)
+   }else r(u-3,z+1,6,2,gold)
+  }
+  if(cake){let u=offset(n-1);r(u-1,-n*step-6,2,6,white);r(u-1,-n*step-8,2,3,gold)}
+ }else if(kind===6){
+  for(let i=0;i<n;i++){
+   let u=offset(i),z=-(i+1)*4
+   if(i===4){oval(u,z+2,11,4,ink);oval(u,z+2,10,3,'#ffab40');for(let j=-2;j<=2;j++)r(u+j*3,z+(j%2),2,1,cream)}
+   else{r(u-12,z,24,4,ink);r(u-11,z+1,22,3,['#ffad4b','#8ed753','#973e38',gold][i]);if(i===3)r(u+5,z+2,3,4,gold)}
+  }
+ }else if(kind===7){
+  panel(-17,-7,34,7,'#df784a',1);r(-15,-5,30,2,cream)
+  p.save();p.translate(-15,-7);p.rotate(-.32-min(.48,abs(windDrag(x))*.022))
+  r(0,-2,32,3,ink);r(1,-1,30,2,gold);p.restore()
+  oval(0,-8,15,3,'#ad5739');oval(0,-9,13,2,gold)
+  for(let i=0;i<Math.ceil(q/20);i++)r(-10+i*5,-10+i%2,3,2,red)
+ }else if(kind===8){
+  for(let i=0;i<n;i++){
+   const u=offset(i),z=-i*14
+   for(let j=-2;j<=2;j++){r(u+j*5-2,z-12,4,6,'#186550');r(u+j*5-1,z-15,2,4,'#257d48');r(u+j*5-1,z-15,2,1,gold)}
+   panel(u-14,z-10,28,10,'#e38933',1);r(u-12,z-8,24,2,gold);r(u-4,z-7,8,5,cream);r(u-2,z-6,4,3,red)
+  }
+ }else if(kind===9){
+  panel(-14,-23,28,23,'#cdf5ff',1)
+  for(let i=-12;i<=12;i++){
+   const h=clamp(16*q/100+wave*i,2,20)
+   r(i,-h-1,1,h,'#349cd5');r(i,-h-1,1,2,'#87fff7')
+  }
+  const u=round(sin(t*4)*4),j=-7-21*sin(PI*m.fish/.75)
+  oval(u,j,5,3,'#ff702e');r(u-7,j-2,3,5,'#ff9a42');r(u+2,j-2,2,2,ink)
+  r(-11,-20,1,13,white);r(10,-18,1,8,white)
+ }
+}
+function rearCargo(bx,base){
+ const m=trip.load,angle=mode==='launch'?launchPower*.13:a
+ const pivot=ground?0:25,extra=ground?16*abs(sin(a-slope(x))):0
+ p.save()
+ p.translate(bx-extra*sin(slope(x)),base-y-pivot-extra*cos(slope(x)));p.rotate(-angle)
+ p.translate(-33,pivot-33)
+ r(-13,0,31,3,ink);r(-12,0,26,1,gold);line(-9,2,9,10,ink,2)
+ if(!m.free){
+  p.translate(m.slide,-m.z)
+  p.rotate(m.tilt+wrap(angle)*.28)
+  drawFreight()
+ }
+ p.restore()
+ if(m.free){
+  let f=m.free
+  p.save();p.translate(bx+f.u,base-f.y);p.rotate(.13*sin(9*f.age));drawFreight();p.restore()
+ }
+ for(let q of m.loose){
+  p.save();p.translate(bx+q.u,base-y-q.z);p.rotate(q.theta)
+  if(tiers()===1)drawFreight()
+  else{panel(-9,-6,18,7,kind===5?pinkCream:gold,1);r(-7,-5,14,2,white)}
+  p.restore()
+ }
+}
+
 function parcel(){
  const q=quality(),hit=clamp((t-trip.hit)*2,0,1)
  p.save();p.translate(0,15)
- if(kind===1){
+ if(kind>=6||kind===5&&job.leg){
+  p.translate(0,32);p.scale(kind===10||kind===5?1.2:kind===9||kind===8?1.5:1.67,kind===10||kind===5?1.2:kind===9||kind===8?1.5:1.67)
+  p.rotate(trip.load.tilt*.55)
+  drawFreight(true)
+ }else if(kind===1){
   for(let i=0;i<Math.ceil(q/20);i++){
    let u=-15+i*7,b=i%2*6+6*wave
    line(u,b+6,u+4,b-12,white,3);oval(u+5,b-12,3,2,white)
@@ -1442,10 +1824,10 @@ const mint='#72ffe0'
 function predict(){
  let q=y,w=vy,z=x,speed=v
  for(let i=0;i<210;i++){
-  let acc=-3+windDrag(z)*.35,previous=z
+  let acc=-3+windDrag(z)*(kind===7?1.75:.35),previous=z
   if(braking())acc=-68
   else if(rage>i/60)acc=max(acc,(cap()-speed)*4)
-  else if(!gas&&!keys.Space&&!pumpGrace)acc=-coastAir
+  else if(!gas&&!keys.Space&&!pumpGrace)acc=-coastAir+(kind===7?windDrag(z)*1.4:0)
   speed=max(0,speed+acc/60);z+=speed/60
   if(q<164&&fans.some(b=>previous<=b&&z>b))w=max(w,50*airScale)
   w+=(lift(z,q,speed)-gravity()-(steering()>.55?65:0))*airScale**2/60;q+=w/60
@@ -1502,7 +1884,9 @@ function customer(X,Y,scale=1,mood=min(4,floor(loss*5))){
 function orderHUD(){
  let edge=mobile?12:16
  label(kind?job.name:'珍珠 ×'+pearls.length,W-edge-28,edge+113,9,quality()<30?gold:white,1.5)
- if(min(...health)<30)label('待修',edge+18,edge+84,9,'#ff9677',1)
+ if(job.leg){
+  label('第 '+job.leg+' 单  ×'+job.mult+'  /  奖金 '+(book.run?.pot||0),edge,edge+88,9,gold,1.5,'left')
+ }else if(min(...health)<30)label('待修',edge+18,edge+84,9,'#ff9677',1)
  if(job.risk)label(trip.warn?'未达标':'需 '+job.minQ+'%',W-edge-28,edge+126,9,trip.warn?peach:gold,1.5)
  if(rage){c.strokeStyle=fireColor();c.lineWidth=3;c.strokeRect(1,1,W-2,H-2)}
 }
@@ -1535,11 +1919,36 @@ function panelUI(w,h){
 function jobRule(o){
  return o.risk?o.seconds+'秒 · 品质≥'+o.minQ+'%'+(o.kind===5?' · 零重摔':''):o.seconds+'秒 · 全损赔50 · '+(book.insured<3?'翻车免赔余'+(3-book.insured)+'次':'翻车最高赔120')
 }
+let guideOpen=false
+function survivalGuide(){
+ buttons=[]
+ const X=W/2,Y=panelUI(min(W-8,286),343)
+ const record=book.survivalBest
+ label('无限生存',X,Y+26,18,gold)
+ label(record?'纪录  '+record.n+' 单  ·  '+record.meters+' 米  ·  '+record.income+' 币':'一辆车，一摞外卖，看你撑几单',X,Y+49,10,white)
+ const rows=[
+  ['01   攒奖金','配送费立即到账，特技和加成存进奖金。','第 3 / 6 / 10 / 15 / 20 单提高倍率，最高 3 倍。'],
+  ['02   稳住货','下坡前倾，到谷底松开前倾键。','落地前短暂收油，空翻回正能接餐。'],
+  ['03   进维修站','每送完 5 单，可以维修、换车或继续。','第 7 单起有断崖，起跳前留足速度。'],
+  ['04   见好就收','收工全领。翻车、落水、全损或放弃，','本轮结束，只留三成奖金。超时 20 秒也算失败。']
+ ]
+ rows.forEach(([title,a,b],i)=>{
+  const y=Y+76+i*57
+  rect(X-106,y-9,212,16,'#412d50')
+  label(title,X-102,y,10,i===3?peach:mint,0,'left')
+  label(a,X-102,y+18,9.5,white,0,'left')
+  label(b,X-102,y+33,min(9.5,204/b.length),pale,0,'left')
+ })
+ button(X,Y+316,210,'返回接单',()=>guideOpen=false,gold,ink,12)
+}
+
 function home(mid,B){
- let compact=mobile&&H<460
- let X=mobile?mid:mid+max(34,158-.175*W),Y=mobile?round(H*.383):round(H*.46),w=mobile?204:246
- let titleY=mobile?(compact?73:H*.17):H*.165
- c.save();c.translate(mid,titleY);let k=mobile?.68:.87;c.scale(k,k);c.transform(1,0,-.1,1,0,0)
+ const compact=mobile&&H<465,active=!!book.active,live=!!book.run
+ const X=mobile?mid:mid+min(62,W*.092),w=mobile?214:246
+ const titleY=mobile?(compact?61:H*.147):H*.154
+ const tabsY=mobile?(compact?94:H*.147+38):H*.154+44
+ const Y=tabsY+60
+ c.save();c.translate(mid,titleY);let k=mobile?(compact?.56:.68):.84;c.scale(k,k);c.transform(1,0,-.1,1,0,0)
  for(let i=0;i<6;i++){
   let u=(i-2.5)*47
   label('这单不能超时'[i],u,4,45,'#e75d45',4);label('这单不能超时'[i],u,0,45,i>3?gold:white,2)
@@ -1547,32 +1956,50 @@ function home(mid,B){
  c.restore()
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
- if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.8',W-left-74,left+12,8,white,1)
- let col=job.risk?peach:mint,active=!!book.active
+ if(book.lastBill&&!active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
+ label('V20',W-left-70,left+12,9,white,1)
+ if(!active&&!live){
+  for(let i=0;i<2;i++){
+   const on=!!book.endless===!!i
+   button(X+(i?1:-1)*(w/4+1),tabsY,w/2-2,(on?'◆  ':'')+(i?'无限生存':'普通配送'),()=>survivalMode(!!i),on?(i?'#a53657':ocean):plum,on?white:pale,11,24)
+   if(on)rect(X+(i?2:-w/2),tabsY+10,w/2-2,2,i?gold:mint)
+  }
+ }else{
+  rect(X-w/2,tabsY-11,w,22,plum)
+  label(job.leg?'无限生存   ·   已送 '+book.run.n+' 单   ·   奖金 '+book.run.pot:'普通配送   ·   已接单',X,tabsY,11,gold)
+ }
+ let col=job.leg?gold:job.risk?peach:mint
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
- label(active?'恢复订单':job.risk?'挑战单':job.delta===10?'忙时单':job.delta===-10?'顺路单':'日常单',X-w/2+12,Y-28,10,col,0,'left')
- label('随机地图 #'+routeId+'  /  '+(ride===4?'应急车':vehicles[ride][0]),X+w/2-9,Y-28,9,pale,0,'right')
- label(job.name,X-w/2+12,Y-7,16,white,0,'left');coin(X+w/2-47,Y-7,job.price,'left')
- label(jobRule(job),X-w/2+12,Y+14,10,col,0,'left')
- label(job.risk?eligible(job)?'失败赔 '+job.fee+'  ·  余额将为 '+(book.wallet-job.fee):ride===4?'应急车仅接日常单':'失败赔 '+job.fee+' · 需余额 ≥ '+max(0,job.fee-300):hints[kind],X-w/2+12,Y+31,10,white,0,'left')
- if(book.special&&!active){
-  button(compact?X+32:X,Y+59,compact?w-64:w,job.risk?'切回日常  ·  '+book.offer.name:'挑战  '+book.special.name+'  +'+book.special.price+'  /  赔 '+book.special.fee+'  ›',()=>{
+ label(job.leg?'第 '+job.leg+' 单':active?'恢复订单':job.risk?'挑战单':job.delta===10?'忙时单':job.delta===-10?'顺路单':'日常单',X-w/2+11,Y-28,10,col,0,'left')
+ label((job.leg?stages[job.stage]:'随机地图 #'+routeId)+'  /  '+(ride===4?'应急车':vehicles[ride][0]),X+w/2-9,Y-28,9,pale,0,'right')
+ label(job.name,X-w/2+11,Y-7,16,white,0,'left');coin(X+w/2-49,Y-7,job.price,'left')
+ label(job.leg?limit+' 秒  ·  收益 ×'+job.mult+'  ·  失败损失七成奖金':jobRule(job),X-w/2+11,Y+14,10,col,0,'left')
+ label(job.risk?eligible(job)?'失败赔 '+job.fee+'  ·  余额将为 '+(book.wallet-job.fee):ride===4?'应急车仅接日常单':'失败赔 '+job.fee+' · 需余额 ≥ '+max(0,job.fee-300):hints[kind],X-w/2+11,Y+31,10,white,0,'left')
+ if(book.special&&!active&&!job.leg){
+  button(compact?X+46:X,Y+59,compact?w-88:w,job.risk?'切回日常  ·  '+book.offer.name:'挑战  '+book.special.name+'  +'+book.special.price+'  /  赔 '+book.special.fee+'  ›',()=>{
    book.risky=!book.risky;selectJob();save();tone(740)
-  },job.risk?ocean:'#8a3a54',white,compact?9:11,24)
+  },job.risk?ocean:'#8a3a54',white,compact?8:11,24)
  }
- let y=B-40
- if(active)button(mid,y,200,'放弃已接订单',abandon,plum,peach)
- else{
-  button(mid-45,y,120,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 '+min(...health)+'%',openGarage,ocean,mint,10)
-  button(mid+62,y,86,'金币车行 ›',()=>{openGarage();previewBike=garageOrder.find(i=>shopPrices[i]&&!available(i))??10},'#834258',gold,11)
+ const row=B-(mobile&&H<405?34:40)
+ if(active)button(mid,row,200,job.leg?'放弃本轮生存':'放弃已接订单',abandon,plum,peach)
+ else if(live){
+  button(mid-45,row,120,station()?'维修站 · 换车':'距维修站 '+(5-book.run.n%5)+' 单',openGarage,station()?ocean:plum,station()?mint:pale,11)
+  button(mid+62,row,86,'收工领钱',requestCashout,'#834258',gold,11)
+ }else{
+  button(mid-45,row,120,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 '+min(...health)+'%',openGarage,ocean,mint,10)
+  button(mid+62,row,86,'金币车行 ›',()=>{openGarage();previewBike=garageOrder.find(i=>shopPrices[i]&&!available(i))??10},'#834258',gold,11)
  }
  button(mid,B,162,active?'按住重新起步':'»  按住蓄力',null,gold,ink,17,33)
- schemeButton(B+33)
+ if(job.leg){
+  button(mid-53,B+33,100,dual?'双指 ⇄':'单指 ⇄',toggleScheme,plum,white,10,22)
+  button(mid+53,B+33,100,'生存规则 ›',()=>guideOpen=true,ocean,mint,10,22)
+ }else schemeButton(B+33)
+ if(guideOpen)survivalGuide()
  if(garage)showroom()
  if(history)receipt()
 }
+
 const gains=['动力 +5%','极速 +3%','抓地制动 +4%','冲击 −6%','货损 −5%','充能 +6%']
 const costs=['抬头力矩 +1%','转速 −1%','起跳 −1%','压坡收益 −2%','倾斜响应 −1%','启动冲击 +3%']
 const shapes=['后轴帽 散热鳍 加宽外壳 双导管 环形电机罩','电池盒 固定带 双层电芯 外置护板 双侧电池舱','胎纹 轮辋 加粗胎面 五辐轮毂 封闭轮盘','弹簧 加粗线圈 储油罐 双筒减震 连杆后叉','护角 双扣带 加厚箱盖 外框架 悬挂箱架','小喷嘴 外置气瓶 双喷嘴 导流罩 三联喷口'].map(r=>r.split(' '))
@@ -1586,6 +2013,7 @@ function viewLevels(){
 }
 function openGarage(){
  if(book.active)return
+ if(!garageAllowed()){notify('每送完 5 单可进维修站');return}
  garage=true;previewBike=fleet.selected;part=0;tab='改装';preview=false;marked.clear()
 }
 function browse(n){
@@ -1744,7 +2172,53 @@ function reviewBubble(X,Y,b){
  label(first,left,Y-(second?7:0),min(size,170/first.length),white,0,'left')
  if(second)label(second,left,Y+7,min(size,170/second.length),bad?'#ffbf80':mint,0,'left')
 }
+function survivalReport(){
+ buttons=[]
+ const b=bill,s=b.series,closed=s.closed,ok=!b.fail,stop=s.n%5===0
+ const X=W/2,Y=panelUI(min(W-8,288),350),col=ok?mint:peach
+ const tag=closed?(ok?'收工结算':'生存结束'):stop?'维修站':'配送完成'
+ label(tag+'    /    '+b.job.name+(ok?'':' · '+b.fail),X,Y+20,11,col)
+ label(closed?s.title:'连续送达 '+s.n+' 单',X,Y+44,18,gold)
+ label('品质 '+b.q+'%    '+b.time.toFixed(1)+' 秒    空翻 '+b.flips+' 圈    接餐 '+(b.catches||0)+' 次',X,Y+66,9,white)
+ rect(X-107,Y+78,214,1,plum)
+ function row(y,name,value,color=white){
+  label(name,X-102,Y+y,10,pale,0,'left');label(value,X+102,Y+y,11,color,0,'right')
+ }
+ if(closed){
+  row(92,'本轮送达  /  路程',s.n+' 单    '+s.meters+' 米')
+  row(110,'配送净额  /  留下奖金',sign(s.base)+'    '+sign(s.keep),mint)
+  row(128,ok?'累计空翻  /  最高速度':'本单赔偿  /  损失奖金',ok?s.spins+' 圈    '+s.peak+' km/h':sign(b.total-s.keep)+'    −'+s.lost,ok?white:peach)
+ }else{
+  row(92,'配送费  ·  已入账',sign(b.job.price),mint)
+  row(110,'特技奖金  /  连单加成 ×'+b.job.mult,sign(s.stunt)+'     '+sign(s.extra))
+  row(128,'本单磨损  /  总里程','−'+b.wear.reduce((a,b)=>a+b,0)+'    '+s.meters+' 米')
+ }
+ rect(X-108,Y+140,216,32,'#483150')
+ label(closed?'本轮净赚':'待领奖金',X-101,Y+156,10,pale,0,'left')
+ label(closed?sign(s.income):s.pot,X-26,Y+156,15,gold)
+ label('余额 '+book.wallet,X+100,Y+156,10,white,0,'right')
+ reviewBubble(X,Y+198,b)
+ if(closed){
+  label((s.pb?'刷新纪录！':'历史最佳')+'   '+s.record.n+' 单   '+s.record.meters+' 米   '+s.record.income+' 币',X,Y+237,10,mint)
+  label(ok?'奖金已到账 · 车辆耐久保留':b.goal,X,Y+260,10,peach)
+ }else{
+  const o=book.nextRun
+  label('下一单   '+o.name+'   '+o.price+' 币  ×'+o.mult,X,Y+236,11,gold)
+  label('继续失败将损失 '+(s.pot-round(s.pot*.3))+' 奖金，另扣赔偿',X,Y+257,10,peach)
+ }
+ if(history){button(X,Y+312,210,'返回接单',()=>history=false,gold,ink,12);return}
+ if(closed){
+  button(X,Y+289,214,'切回普通配送',()=>{nextOrder();survivalMode(false)},ocean,mint,11,23)
+  button(X,Y+321,214,'再来一轮  ›',nextOrder,gold,ink,14,28)
+ }else{
+  if(stop)button(X-56,Y+286,103,'维修 / 换车',()=>{nextOrder();openGarage()},ocean,mint,11,25)
+  button(X+(stop?55:0),Y+286,stop?104:214,'收工领钱',requestCashout,plum,white,11,25)
+  button(X,Y+321,214,stop?'跳过维修 · 继续  ›':'继续挑战  ›',nextOrder,gold,ink,13,28)
+ }
+}
+
 function receipt(){
+ if(bill.series){survivalReport();return}
  buttons=[]
  const X=W/2,Y=panelUI(min(W-8,288),348),b=bill,ok=!b.fail,accent=ok?mint:peach
  const pct=skipped?1:clamp((performance.now()-receiptAt)/840,0,1)
@@ -1796,14 +2270,14 @@ function overlays(){
  }
  if(dirty&&!stale)button(W/2,14,208,'存档失败 · 点此重试',save,'#a02e48',white,10,22)
  if(performance.now()<toastAt&&!modal){
-  let yy=garage?(H-350)/2+119:toast.startsWith('旧车')?54:H/2
+  let yy=garage?(H-350)/2+119:toast.startsWith('旧车')?H*.55:H/2
   rect(W/2-112,yy-11,224,22,ink);label(toast,W/2,yy,10,gold)
  }
 }
 function menuTap(X,Y){
  const b=buttons.slice().reverse().find(b=>abs(X-b.X)<b.w/2&&abs(Y-b.Y)<=b.h/2+1)
  if(b){buttons=[];b.action();render();return true}
- if(garage||modal||stale)return true
+ if(garage||modal||stale||guideOpen)return true
  if(history||mode==='done'||mode==='failed'){skipped=true;return true}
  return false
 }
@@ -1862,7 +2336,12 @@ function guidance(bx,base){
  let msg='',color=white
  let look=clamp(v*.48,50,160)
  let steep=ground&&v>165&&[.25,.50,.75,1].some(k=>slope(x+k*look)>.51)
- if(ground&&abs(pitch)>.42){
+ if(flash>.40&&/接住|甩飞|空翻|PERFECT|暴走|连落/.test(banner)){msg=banner;color=accent}
+ else if(ground&&gaps.some(([start])=>x>=start-max(240,v*1.2)&&x<start)){
+  msg='断崖 · 加速起跳';color=gold
+ }else if(!ground&&gaps.some(([start,stop])=>x>start&&x<stop)){
+  msg='越过水面 · 对准落坡';color=mint
+ }else if(ground&&abs(pitch)>.42){
 
   msg=pitch>0?(backTime>.18?'松后倾 · 压车头':'前倾 · 稳住车速'):'抬车头 · 后倾';color='#ff9465'
  }else if(steep&&lean<.25&&pitch>=0){msg='陡坡 · 前倾压头';color=gold}
@@ -1871,11 +2350,11 @@ function guidance(bx,base){
  }else if(x>10550&&x<10980)msg='碎石带 · 收油'
  else if(ground&&slip>.38)msg='打滑 · 松油'
  else if(ground&&bumps.some(([b,l])=>x>b+l/2-205&&x<b+l/2))msg='减速带'
- else if(ground&&pressing)msg='压坡蓄力'
+ else if(ground&&pressing)msg='前倾蓄力 · 谷底松开'
  else if(ground&&flash>.38) {msg=banner;color=accent}
  else if(t<until){msg=dialog;color='#ffdfbc'}
  if(msg){
-  let X=mobile?(W-48)/2:W/2,Y=mobile?112:25
+  let X=mobile?(W-48)/2:W/2,Y=mobile?(job.leg?120:112):25
   label(msg,X,Y,min(mobile?10:12,(mobile?W-70:W-290)/msg.length),color,1.6)
  }
  if(!ground){
@@ -1915,7 +2394,7 @@ function meter(){
  label('×'+tier,l+68,l+58,11,C)
  for(let i=0;i<8;i++){c.fillStyle=i<tier?C:'#72597f';c.fillRect(l+4+i*10,l+68,8,4)}
  if(charge>.04){c.fillStyle=mint;c.fillRect(l+4,l+75,78*charge,2)}
- if(bonusTime>0&&!mobile)label(moveName+' +'+bonus,l+43,l+90,10,C,1.5)
+ if(bonusTime>0&&!mobile&&!job.leg)label(moveName+' +'+bonus,l+43,l+90,10,C,1.5)
 }
 function turbines(left,base){
  for(let z of fans){
@@ -1986,7 +2465,11 @@ function render(){
  p.save();p.scale(zoom,zoom)
  W=Math.ceil(width/zoom);H=Math.ceil(tall/zoom)
 
- let bx=round(W*((mobile?.30:.325)-.075*clamp(v/250,0,1))),base=round(H*(mobile?.68:.71)+y*.51+shake*sin(113*t))
+ let bx=round(W*((mobile?.30:.325)-.075*clamp(v/250,0,1))),base=round(H*(mobile?.68:.71)+y*.58+shake*sin(113*t))
+ if(mode==='ready'){
+  bx=round(W*(mobile?(H<465?.291:.34):.232))
+  base=round(H*(mobile?(H<405?.72:.712):.714))
+ }
  sky(round(H*.7+(y*.14)))
  let night=clamp((x-4740)/980,0,1)
  if(night){
@@ -2028,6 +2511,7 @@ function render(){
   p.translate(sin(clock*80)*u,cos(clock*72)*u)
  }
  bike(bx,base-y,mode==='launch'?launchPower*.13:ground?a:0);p.restore()
+ if(!garage)rearCargo(bx,base)
  rush(bx,base);p.restore();W=width;H=tall
 
  c.clearRect(0,0,W,H);c.drawImage(layer,0,0)
@@ -2056,17 +2540,17 @@ function render(){
 function abandon(){
  if(!book.active){reset();return}
  if(mode==='run'||mode==='launch'){release();keys={};mode='pause'}
- ask('放弃本单？','扣 '+(job.risk?job.fee:30)+' 金币 · 本单特技不入账','确认放弃',()=>fail('放弃'))
+ ask(job.leg?'放弃整轮生存？':'放弃本单？',job.leg?'扣 30 金币 · 损失 70% 奖金':'扣 '+(job.risk?job.fee:30)+' 金币 · 本单特技不入账','确认放弃',()=>fail('放弃'))
 }
 function press(){
- if(modal||garage||history||stale)return false
+ if(modal||garage||history||guideOpen||stale)return false
  if(mode==='done'||mode==='failed'){nextOrder();return false}
  if(mode==='pause'){pause();return false}
  if(mode==='ready'){
   if(!eligible(job)){notify(ride===4?'应急车仅接日常单':'余额不足，请切回日常单');return false}
   if(!canRide(ride)){openGarage();return false}
   if(!book.active&&!lowOK&&min(...health)<20){
-   ask('部件耐久偏低',parts[health.indexOf(min(...health))]+' · '+effect(health.indexOf(min(...health)),min(...health))+'，建议维修','继续出车',()=>{lowOK=true;notify('按住蓄力出发')})
+   ask('部件耐久偏低',parts[health.indexOf(min(...health))]+' · '+effect(health.indexOf(min(...health)),min(...health))+(garageAllowed()?'，建议维修':'，小心驾驶'),'继续出车',()=>{lowOK=true;notify('按住蓄力出发')})
    return false
   }
   mode='launch';launchTime=launchPower=0;tone(480)
@@ -2113,6 +2597,7 @@ onkeydown=e=>{
  if(e.repeat||stale)return
  sound()
  let k=e.code
+ if(guideOpen){if(k==='Escape'||k==='Enter')guideOpen=false;return}
  if(modal){if(k==='Escape'){modal=null;preview=false}return}
  if(history){if(k==='Escape')history=false;return}
  if(garage){
@@ -2142,7 +2627,7 @@ let last=performance.now(),buffer=0
 // Scale elapsed riding time, keeping the original physics step and the 3 real seconds of launch.
 function advanceFrame(elapsed){
  if(mode==='pause'||stale||modal)return
- const dt=elapsed*(mode==='run'?paceScale:1)
+ const dt=elapsed*(mode==='run'?paceScale*(trip.slow>0?.54:1):1)
  clock+=dt;buffer+=dt
  while(buffer+1e-10>=1/120){
   step(1/120);buffer-=1/120
