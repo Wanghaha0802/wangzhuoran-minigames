@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V20</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V20.1</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -55,7 +55,7 @@ function updateOrder(dt){
   let upside=invertedTea(),event=upside>.53||splash>1.03
   if(event){
    let b=pearls.reduce((l,r)=>l.z<r.z?l:r)
-   pearls.splice(pearls.indexOf(b),1)
+   pearls.splice(pearls.indexOf(b),1);fling('pearl')
    let side=spin>0?-1:spin<0?1:wave>0?-1:1
    escaped.push({u:b.u,z:max(2,b.z),du:side*(60+rand(t)*32),dz:-132-b.z*2.5})
    nextPearl=t+.72;tone(1210,.07)
@@ -216,7 +216,7 @@ function weightTransfer(dt,hill,throttle){
   target-=uphill*(pull*.88*(1-held)+max(0,load-.52)*compression)
  }
  // A rider shifting forward unloads a raised front end faster than it rises.
- target+=trip.load.mass*(trip.load.slide*-.042-trip.load.tilt*.31)
+ target+=trip.load.mass*(trip.load.slide*-.019-trip.load.tilt*.17)
  if(kind===11||kind===9)target+=wave*.22
  let settling=pitch>0&&target<pitch
  pitchRate+=dt*((settling?88:66)*(target-pitch)-(pitch>0?15:12)*pitchRate)
@@ -245,7 +245,7 @@ function airControl(dt,h,target){
    let damping=power?(error>0?(assist?2.08:1.38):.98):assist?3.45:2.25
    turn=torque-error*damping
  }
- if(!trip.load.free)turn=turn/(1+trip.load.mass*.5)-trip.load.tilt*trip.load.mass
+ if(!trip.load.free)turn=turn/(1+trip.load.mass*.5)-trip.load.tilt*trip.load.mass*.55
  if(kind===7)turn+=windDrag(x)*.022
  spin+=(turn*airScale-spin)*min(1,dt*airScale*(reverse?62:dir?22:34))
  a+=spin*dt
@@ -269,6 +269,7 @@ function launchStep(dt){
  mode="run";syncFingersIfHeld()
  // The delivery clock starts when the wheels move.
  v=startedFull?290:80+launchPower*150
+ tossLoad(startedFull?112:42)
  if(startedFull){
   kick=1;boost=1.1;shake=3;tone(1175,.22)
   feedback('GO！弹射起步',mint,3)
@@ -628,7 +629,7 @@ let job,kind,ride,tune,health,pen,protection,trip,bill,receiptAt=0
 const massTable=[.06,.09,.12,.05,.12,.18,.07,.10,.36,.24,.17,.32]
 function newLoad(){
  return {mass:massTable[kind],slide:0,vx:0,tilt:0,omega:0,z:0,vz:0,
-  free:null,cool:0,tilts:[],loose:[],strain:0,fish:0,jerk:0}
+  accel:0,lastV:0,airborne:false,bounce:-1,nextToss:0,free:null,cool:0,tilts:[],loose:[],strain:0,fish:0,jerk:0}
 }
 function tiers(){
  return kind===5?(job.leg?5:3):kind===10?10:kind===8?2:kind===6?5:1
@@ -636,11 +637,24 @@ function tiers(){
 function loadCount(){
  return max(0,Math.ceil((1-loss)*tiers()-1e-6))
 }
+function tossLoad(speed){
+ const m=trip.load
+ if(m.free||speed<18||t<m.nextToss&&speed<80)return
+ const lift=speed*(1-.055*tune[3])/(.94+m.mass*1.1)
+ m.vz=max(m.vz,min(147,lift));m.nextToss=t+.22
+}
+function fling(bit,count=1){
+ const m=trip.load,h=[25,19,14,18,12,7*loadCount(),4*loadCount(),11,14*loadCount(),19,4*loadCount(),14][kind]
+ for(let i=0;i<count&&m.loose.length<14;i++){
+  const u=rand(t*31+i*81),dir=i%2?1:-1
+  m.loose.push({bit,u:m.free?.u??(-36+m.slide),z:(m.free?.y??(y+34+m.z))+h,vel:v+dir*(24+u*48),up:clamp(vy*.32,-28,65)+88+47*u,life:0,theta:-a})
+ }
+}
 function losePiece(amount){
  const m=trip.load
  if(m.cool>0||quality()===0)return
  m.cool=.72;trip.hit=t
- m.loose.push({u:-32,z:34,vel:-max(55,v*.55),up:84,life:0,theta:a})
+ fling(kind===4?'egg':kind===1?'wing':kind===0||kind===2||kind===9||kind===11?'drop':'part')
  if(kind===4){trip.eggs+=max(1,round(amount*10));loss=min(1,floor(trip.eggs+1e-8)/10)}
  else loss=min(1,loss+amount)
  splash+=.22;tone(142);feedback('甩飞了！收油稳车',peach,3)
@@ -649,7 +663,7 @@ function loadPhysics(dt,acc){
  const m=trip.load,n=loadCount(),tower=kind===5||kind===10
  m.cool=max(0,m.cool-dt)
  for(const q of m.loose){
-  q.u+=q.vel*dt;q.up-=330*dt;q.z+=q.up*dt;q.life+=dt;q.theta+=dt*6
+  q.vel*=exp(-.63*dt);q.u+=(q.vel-v)*dt;q.up-=330*dt;q.z+=q.up*dt;q.life+=dt;q.theta+=dt*6
  }
  m.loose=m.loose.filter(q=>q.life<1.1)
  if(kind===9){
@@ -658,28 +672,50 @@ function loadPhysics(dt,acc){
    m.fish=.75;m.omega+=sin(t)*2.8;rate+=sin(t)*3.4;m.vz+=32
   }
  }
- const accel=clamp(acc/300,-1.35,1.35),side=ground?sin(a):.12*sin(a)
- const push=-accel-.86*side-(kind===9||kind===11?.58*wave:0)
- const flex=(tower?1.22:kind===6?1.14:.8)*(1-.04*tune[4])
- const impulse=m.jerk;m.jerk=0
- m.vx+=dt*(push*122*flex-m.slide*29-m.vx*6.5)+impulse
- m.slide=clamp(m.slide+dt*m.vx,-10,10)
- m.omega+=dt*(push*11*flex-39*m.tilt-6*m.omega)+impulse*.04
- m.tilt=clamp(m.tilt+dt*m.omega,-.74,.74)
- m.vz+=dt*((ground?-215:12)-m.z*66-6*m.vz)
- m.z+=m.vz*dt
- if(m.z<0){m.z=0;m.vz=abs(m.vz)*.19}
+ // The sprung rack lags a change in traction. The edge impulse is the
+ // acceleration difference, so holding the same input doesn't repeat it.
+ const accel=clamp(acc/265,-1.45,1.45),side=ground?sin(a):.10*sin(a)
+ const push=-accel-.79*side-(kind===9||kind===11?.58*wave:0)
+ const flex=(tower?1.13:kind===6?1.09:1)*(1-.046*tune[4])/(.92+m.mass*.98)
+ const dv=clamp(v-m.lastV,-110,135)
+ const kick=clamp((m.accel-accel)*17-dv*.39,-67,67)*flex
+ m.lastV=v;m.accel=accel
+ const impulse=m.jerk+kick;m.jerk=0
+ m.vx+=dt*(push*350*flex-m.slide*43-m.vx*6.2)+impulse
+ m.slide+=dt*m.vx
+ if(abs(m.slide)>11){m.slide=Math.sign(m.slide)*11;m.vx*=-.36}
+ m.omega+=dt*(push*17*flex-41*m.tilt-5.3*m.omega)+impulse*.046
+ m.tilt+=dt*m.omega
+ if(abs(m.tilt)>.61){m.tilt=Math.sign(m.tilt)*.61;m.omega*=-.35}
+ // Rebound on takeoff, then gravity and the retaining cord pull the
+ // package back to the moving rack. Heavy orders have less spring travel.
+ if(!ground&&!m.airborne&&!m.free){
+  let speed=abs(vy)/airScale
+  tossLoad(clamp(34+speed*.54+(flight?27:0),31,135))
+ }
+ m.airborne=!ground
+ if(!m.free){
+  m.vz-=dt*((ground?344:210)+m.vz*.86+max(0,m.z-24)*26)
+  m.z+=dt*m.vz
+  if(m.z<=0){
+   m.z=0
+   if(m.vz< -48){m.bounce=t;m.vz*=-.33;m.omega+=clamp(m.vx*.024,-.8,.8)}
+   else m.vz=0
+  }
+  if(m.z>39){m.z=39;m.vz=min(0,m.vz)}
+ }
+
  // Each upper layer follows its neighbour with a delay.
  for(let i=0;i<n;i++){
   const k=m.tilts[i]??(m.tilts[i]={pos:0,speed:0})
   const prev=i?m.tilts[i-1].pos:0
-  k.speed+=dt*((prev-k.pos)*86-k.speed*10+push*(kind===10?43:72)+m.omega*7)
+  k.speed+=dt*((prev-k.pos)*86-k.speed*10+push*(kind===10?56:85)+m.omega*9-i*.045*m.vx)
   k.pos=clamp(k.pos+dt*k.speed,-10,10)
  }
  if(!m.free&&ground&&n>1){
-  const offset=abs(m.slide+m.tilt*9+m.tilts[n-1].pos*.55)
+  const offset=abs(m.slide*.54+m.tilt*6.2+m.tilts[n-1].pos*.62)
   m.strain=max(0,m.strain+dt*(offset>10.7?1:-.65))
-  if(m.strain>.22){m.strain=0;losePiece(1/tiers())}
+  if(m.strain>.19){m.strain=0;losePiece(1/tiers())}
  }
  if(m.free){
   const f=m.free
@@ -701,7 +737,8 @@ function loadPhysics(dt,acc){
    m.free=null;m.vz=32
   }
  }else if(!ground&&air>.11&&abs(spin)>3.6&&abs(wrap(a))>1.16&&turnTime>.12&&m.cool<=0){
-  m.free={age:0,arc:0,angle:a,u:-31,dx:v,y:y+41,dy:vy+58}
+  m.free={age:0,arc:0,angle:a,u:-36+m.slide,dx:v,y:y+max(41,34+m.z),dy:vy+58}
+  m.z=m.vz=0
  }
  if(kind===11||kind===9){
   const surge=max(0,abs(wave)*.87+splash*.7+invertedTea()*.46-.39-loss*.5)
@@ -710,11 +747,13 @@ function loadPhysics(dt,acc){
 }
 function freightImpact(impact,error){
  const m=trip.load
- m.vz+=min(80,max(0,impact)*(.045+.18*min(error,1)))
+ const rebound=clamp(impact,0,420)*(.17+.33*min(error,1))
+ tossLoad(rebound)
+ if(rebound>83&&(kind===0||kind===2||kind===9||kind===11))fling('drop',4)
  m.jerk=clamp(impact*.085,-28,28)*Math.sign(a-slope(x))
  if(error>.61&&impact>185){
   if(kind===7)losePiece(.15*protection)
-  if(kind===8&&error>.76||kind===10||kind===6)losePiece(1/tiers())
+  if((kind===8&&error>.76)||kind===10||kind===6)losePiece(1/tiers())
  }
 }
 
@@ -740,9 +779,13 @@ function earn(n){trip.pay=min(200,trip.pay+n)}
 function hardLanding(){
  let high=air>=1.5
  trip.slams++;trip.wear[3]+=high?5:3;trip.wear[4]+=high?4:2;trip.hit=t
- if(kind===1)loss+=protection*(high?.18:.08)
- if(kind===4){trip.eggs+=protection*(high?3:1);loss=floor(trip.eggs+1e-8)/10}
- if(kind===5)loss+=protection*(job.leg?.05:.1)
+ if(kind===1){fling('wing');loss+=protection*(high?.18:.08)}
+ if(kind===4){const old=floor(trip.eggs+1e-8);trip.eggs+=protection*(high?3:1);fling('egg',floor(trip.eggs+1e-8)-old);loss=floor(trip.eggs+1e-8)/10}
+ if(kind===5){
+  const before=loadCount()
+  loss+=protection*(job.leg?.05:.1)
+  if(loadCount()<before)fling('part')
+ }
  loss=min(1,loss)
 }
 function cargoStep(dt){
@@ -1140,11 +1183,11 @@ function step(dt){
    if(cleanCoast){
     trick('收油',1,32);feedback('平稳通过！',mint,1)
    }else{
-    breakChain();v*=.66;splash+=.79;feedback('碎石颠簸 · 提前松手','#ff9677',4);say('gravel');tone(90,.18)
+    tossLoad(121);breakChain();v*=.66;splash+=.79;feedback('碎石颠簸 · 提前松手','#ff9677',4);say('gravel');tone(90,.18)
    }
   }
   for(let [b,l] of bumps)if(ox<b+l*.5&&x>=b+l*.5&&v>158){
-   splash+=.94;say("slam");breakChain();v*=.52;feedback('颠簸！提前收油','#ff9677',4);tone(110)
+   tossLoad(144);splash+=.94;say("slam");breakChain();v*=.52;feedback('颠簸！提前收油','#ff9677',4);tone(110)
   }
  }
  juice(dt);teaStep(dt,acc)
@@ -1158,7 +1201,10 @@ function teaStep(dt,acc){
  let over=(rage?.14:0)+abs(wave)+splash+inversion*.65+freeLift*.004-.25-loss*.75
  if((kind===0||kind===2)&&over>0){
  loss=min(1,loss+over*dt*(1.02-.44*loss)*protection*(kind===2?1.25:1))
- if(drops.length<35&&Math.random()<over*5)drops.push({s:inversion>.35?(Math.random()>.5?1:-1):wave>0?-1:1,u:0,k:Math.random()})
+ if(drops.length<35&&Math.random()<over*5){
+  drops.push({s:inversion>.35?(Math.random()>.5?1:-1):wave>0?-1:1,u:0,k:Math.random()})
+  if(over>.3)fling('drop',2)
+ }
  }
  for(let d of drops)d.u+=dt;drops=drops.filter(d=>d.u<.48)
  loadPhysics(dt,acc);cargoStep(dt)
@@ -1321,7 +1367,7 @@ function drawFreight(close=false){
  if(kind===0){
   panel(-7,-18,14,18,'#b7f3fc',1)
   for(let i=-5;i<=5;i++){
-   let h=round(clamp(q*.13+wave*i,1,15))
+   let h=round(clamp(q*.13-wave*i*1.6,1,15))
    r(i,-h-1,1,h,'#efab67');r(i,-h-1,1,1,cream)
   }
   for(let i=0;i<pearls.length;i++)r(-5+i%5*2,-3-floor(i/5)*2,2,2,ink)
@@ -1386,7 +1432,7 @@ function drawFreight(close=false){
  }else if(kind===9){
   panel(-14,-23,28,23,'#cdf5ff',1)
   for(let i=-12;i<=12;i++){
-   const h=clamp(16*q/100+wave*i,2,20)
+   const h=clamp(16*q/100-wave*i,2,20)
    r(i,-h-1,1,h,'#349cd5');r(i,-h-1,1,2,'#87fff7')
   }
   const u=round(sin(t*4)*4),j=-7-21*sin(PI*m.fish/.75)
@@ -1397,24 +1443,49 @@ function drawFreight(close=false){
 function rearCargo(bx,base){
  const m=trip.load,angle=mode==='launch'?launchPower*.13:a
  const pivot=ground?0:25,extra=ground?16*abs(sin(a-slope(x))):0
- p.save()
- p.translate(bx-extra*sin(slope(x)),base-y-pivot-extra*cos(slope(x)));p.rotate(-angle)
- p.translate(-33,pivot-33)
- r(-13,0,31,3,ink);r(-12,0,26,1,gold);line(-9,2,9,10,ink,2)
- if(!m.free){
-  p.translate(m.slide,-m.z)
-  p.rotate(m.tilt+wrap(angle)*.28)
-  drawFreight()
- }
+ const rackX=bx-extra*sin(slope(x))-36*cos(angle)+(pivot-34)*sin(angle)
+ const rackY=base-y-pivot-extra*cos(slope(x))+36*sin(angle)+(pivot-34)*cos(angle)
+ const X=m.free?bx+m.free.u:rackX+m.slide*cos(angle)-clamp(sin(angle)*m.z*.86,-8,23)
+ const Y=m.free?base-m.free.y:rackY-m.slide*sin(angle)-m.z
+ const tilt=m.free?.15*sin(9*m.free.age):m.tilt-wrap(angle)*(.79-min(.69,m.z*.027))
+ const size=[1.54,1.32,1.38,1.38,1.25,1.09,1.24,1.12,1.10,1.18,1.1,1.16][kind]
+ p.save();p.translate(rackX,rackY);p.rotate(-angle)
+ line(-11,2,12,11,ink,3);r(-16,0,35,4,ink);r(-15,0,31,2,gold)
+ for(let i=-12;i<=12;i+=6)r(i,0,3,2,'#a4563e')
+ if(m.z>2||m.free)oval(0,-1,round(10-min(6,m.z/5)),1,'#321a36aa')
  p.restore()
- if(m.free){
-  let f=m.free
-  p.save();p.translate(bx+f.u,base-f.y);p.rotate(.13*sin(9*f.age));drawFreight();p.restore()
+ // Short speed strokes and a contact flash stay behind the parcel.
+ if(m.free||m.z>5){
+  p.save();p.globalAlpha=.8
+  for(let i=-1;i<=1;i++){
+   let u=X+9*i
+   const dy=!m.free&&m.vz<0?-1:1
+   const j=dy>0?Y+3:Y-22
+   line(u,j,u-2,j+dy*(4+(i+1)*2),i?white:gold)
+  }
+  p.restore()
  }
+ if(t-m.bounce<.19){
+  const u=(t-m.bounce)/.19
+  for(let i of [-1,1])line(rackX+i*(10+u*7),rackY-u*7,rackX+i*(16+u*6),rackY-4-u*7,gold,2)
+ }
+ p.save();p.translate(X,Y);p.rotate(tilt)
+ p.scale(size,size)
+ drawFreight()
+ p.restore()
  for(let q of m.loose){
-  p.save();p.translate(bx+q.u,base-y-q.z);p.rotate(q.theta)
-  if(tiers()===1)drawFreight()
-  else{panel(-9,-6,18,7,kind===5?pinkCream:gold,1);r(-7,-5,14,2,white)}
+  p.save();p.translate(bx+q.u,base-q.z);p.rotate(q.theta)
+  if(q.bit==='pearl'){oval(0,0,3,3,ink);r(-1,-2,2,1,white)}
+  else if(q.bit==='drop'){oval(0,0,2,4,kind===0?'#ffbf7a':kind===9?'#64e8ff':'#ff803a');r(-1,-2,1,2,white)}
+  else if(q.bit==='egg'){oval(0,0,4,5,ink);oval(0,0,3,4,white);r(-2,0,4,3,gold)}
+  else if(q.bit==='wing'){line(-5,0,5,0,white,3);oval(4,0,6,4,ink);oval(4,0,5,3,'#ff9a35')}
+  else if(kind===7){oval(0,0,6,4,gold);oval(1,0,3,2,red)}
+  else if(kind===6){oval(0,0,11,4,ink);oval(0,0,10,3,'#ffae42');r(-6,-2,4,1,white)}
+  else{
+   panel(-11,-6,22,8,kind===5?pinkCream:kind===10?mint:gold,1)
+   r(-9,-5,18,2,white)
+   if(kind===8)for(let i=-1;i<=1;i++){r(i*6-2,-9,4,4,'#146b41');r(i*6,-12,2,3,gold)}
+  }
   p.restore()
  }
 }
@@ -1957,7 +2028,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V20',W-left-70,left+12,9,white,1)
+ label('V20.1',W-left-72,left+12,8,white,1)
  if(!active&&!live){
   for(let i=0;i<2;i++){
    const on=!!book.endless===!!i
@@ -2465,7 +2536,7 @@ function render(){
  p.save();p.scale(zoom,zoom)
  W=Math.ceil(width/zoom);H=Math.ceil(tall/zoom)
 
- let bx=round(W*((mobile?.30:.325)-.075*clamp(v/250,0,1))),base=round(H*(mobile?.68:.71)+y*.58+shake*sin(113*t))
+ let bx=round(W*(mobile?.347-.039*clamp(v/250,0,1):.325-.075*clamp(v/250,0,1))),base=round(H*(mobile?.68:.71)+y*.58+shake*sin(113*t))
  if(mode==='ready'){
   bx=round(W*(mobile?(H<465?.291:.34):.232))
   base=round(H*(mobile?(H<405?.72:.712):.714))
