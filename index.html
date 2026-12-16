@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.6</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.7</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -66,32 +66,68 @@ function updateOrder(dt){
  for(let b of escaped){b.dz+=410*dt;b.u+=b.du*dt;b.z+=b.dz*dt}
  escaped=escaped.filter(b=>b.z<100&&abs(b.u)<135)
 }
+// Pick a customer line once, then keep it with the receipt, including on reload.
+const ruinedTitles=['市政洒茶车','全家空桶奖','汤面分离大师','圣代化水大师','徒手打蛋器','蛋糕拆迁队']
+const reviews={
+ empty:[
+  ['我点的去冰，你顺手把茶也去了？','整条街都喝上奶茶了，就我没喝上。','吸管留着吧，我去路上吸。','珍珠找到了，奶茶得拧你衣服吗？','你是来送奶茶，还是给马路补水的？'],
+  ['全家桶，全家就分到一个桶？','鸡都炸熟了，还能让你放飞？','这条街的猫，凑钱点了我的炸鸡？','鸡腿长脚跑了，鸡翅也飞了？','桶洗这么干净，下次记得装鸡。'],
+  ['海鲜汤面，汤被你送回海里了？','汤全洒了，面条拿去捆餐箱了？','这碗面，我得沿着导航嗦回去？','汤喂了路，面喂了风，我吃碗？','这一路的井盖，哪个没喝过我的汤？'],
+  ['圣代化得这么彻底，吸管呢？','圣代送成甜水，还收我冷链费？','冰淇淋托你带句话，就说它来过？','圣代都过完一生了，你还在路上。','说好入口即化，你倒好，出门就化。'],
+  ['十枚全碎，打蛋器见你都得喊师父。','锅还没热，你先把蛋液送来了。','十个全碎，你跟母鸡有仇？','打蛋器退了，以后就叫你送鸡蛋。','十枚鸡蛋全倒，保龄球馆缺你。'],
+  ['三层蛋糕被你送成一张生日贺卡。','蜡烛插哪儿？插你车座上吗？','我许个愿，明年换个骑手。','我说切八块，你给我切成八千块。','蛋糕全糊箱盖上了，餐箱过生日？']
+ ],
+ crash:['奶茶还没摇匀，你先把自己摇匀了。','鸡都没翻身，你倒先翻面了。','我这碗汤面也得颠个勺才能出餐？','圣代要倒扣，你怎么也跟着倒扣？','鸡蛋坐你的车，还得先签生死状？','我让你翻糖，没让你翻车。'],
+ water:['我点的少冰，没点整片海啊。','炸鸡下水，你打算现做落汤鸡？','海鲜汤面还得亲自回海里取汤？','圣代加海盐，你这勺也太大了。','鸡蛋下海了，你要孵海龟？','水浴蛋糕也不用连人带车下去吧？'],
+ quit:['你先下班了，珍珠还在等车。','鸡都炸好了，骑手先溜了。','汤面都泡发了，你倒先跑了。','圣代还挺得住，你先化了？','十个蛋都没怂，你先怂了？','还没吹蜡烛，你先把单吹了。'],
+ late:['奶茶再晚点到，就能直接卖奶酪了。','等你送鸡的工夫，我都能养一只了。','面都泡成粥了，你还挺会熬。','圣代等你等得快能用吸管了。','再晚一会儿，我得给小鸡开门了。','等这蛋糕的工夫，我又长了一岁。'],
+ damaged:['这奶茶，得拿棉签蘸着喝吧？','全家桶缩水成单人试吃装了？','我点的汤面，你给我升级成干拌了？','我点的圣代，你顺路给我打成奶昔了？','还好我会炒蛋，不然得学拼图。','奶油和蛋糕，谁先到的现场？'],
+ scuffed:['奶茶少的那截，算你路上试喝的？','这炸鸡的脆皮，单独发快递了？','汤面少了几口，你替我尝咸淡了？','圣代歪成这样，风扇开几档啊？','鸡蛋少的那几枚，拿去练杂技了？','蛋糕这造型，设计师是减速带吧？'],
+ good:['奶茶居然没洒几口，今天换人骑了？','鸡翅居然没飞，今天走的陆运？','汤和面居然一起到，失敬了。','圣代还有棱有角，你今天抄近路了？','鸡蛋能平安到家，母鸡都想给你锦旗。','三层还在，你今天舍得用刹车了？']
+}
+const weddingLines=['婚礼蛋糕碎成这样，你是前任派的？','新人还没切蛋糕，你替全村切完了。','蛋糕摔成喜饼，你还挺懂婚俗。']
+function customerReview(won){
+ const q=quality(),wedding=job.risk&&kind===5
+ if(failure==='餐品全损'){
+  const pool=wedding?weddingLines:reviews.empty[kind]
+  const last=book.reviewIndex||(book.reviewIndex={})
+  const key=wedding?'wedding':kind
+  const index=last[key]===undefined?floor(Math.random()*pool.length):(last[key]+1)%pool.length
+  last[key]=index
+  return pool[index]
+ }
+ if(failure==='翻车')return reviews.crash[kind]
+ if(failure==='落水')return reviews.water[kind]
+ if(failure==='放弃')return reviews.quit[kind]
+ if(t>limit)return wedding?'婚礼都散场了，你来送周年蛋糕？':reviews.late[kind]
+ if(wedding)return won?'蛋糕比新郎还稳，算你有两下子。':'司仪说切蛋糕，没叫你摔蛋糕。'
+ if(kind===0&&pearls.length===1)return '就一颗珍珠？我还得切开分着吃。'
+ if(kind===4&&q<100)return '点了十枚蛋，'+(10-q/10)+'枚自动去壳，真贴心。'
+ if(kind===3&&q<90)return reviews.damaged[kind]
+ return reviews[!won||q<50?'damaged':q<90?'scuffed':'good'][kind]
+}
 function result(){
+ if(mode!=='done'&&mode!=='failed')return
  if(!book.active||book.active.id<=book.serial)return
+ if(mode==='done'&&quality()===0){failure='餐品全损';mode='failed'}
  if(mode==='done'&&t>limit+(job.risk?0:20)+1e-7){failure='超时取消';mode='failed'}
  if(mode==='done'&&job.risk&&(quality()<job.minQ||kind===5&&trip.slams)){failure='未达标';mode='failed'}
 
  let win=mode==='done',late=t>limit,spilled=round(loss*100)
  if(!win){
-  award=failure==='落水'?'海底配送员':'倒立骑手'
-  quote=pick(failure==='落水'?'water':'crash')
-  goal=failure==='落水'?'提前收油，调整落点':'落地前松开方向，让车轮先着地'
-  if(tipCause)goal=tipCause
+  if(failure==='翻车'||failure==='落水'){
+   award=failure==='落水'?'海底配送员':'倒立骑手'
+   goal=tipCause||(failure==='落水'?'提前收油，调整落点':'落地前松开方向，让车轮先着地')
+  }else{
+   award=failure==='餐品全损'?(job.risk&&kind===5?'婚礼拆台王':ruinedTitles[kind]):failure
+   goal=hints[kind]
+  }
  }else{
-  award=cleanCoast&&!late&&spilled<50&&spilled>=20?'收油大师':pearls.length===1?'独珠幸存者':spilled>=90?'空杯速递':!late&&spilled<20?'金牌骑手':flips>=7?'杂技大师':late?'奶茶都凉了':wasWild?'暴走骑手':t<limit-15?'极速车神':'准点骑手'
-  quote=pearls.length===1?['这颗珍珠我得供起来。','就一颗？我还得切开分着吃。','这颗珍珠是全村的希望。'][attempt%3]:spilled>=50?pick('spill'):late?'这杯是昨天点的吗？':spilled<10?'满杯到手，这回真给五星。':'好险，吸管还够得着。'
-  goal=late?'下局挑战 · 提前 '+Math.ceil(t-limit)+' 秒送到':spilled>10?'下局挑战 · 少洒 '+min(10,spilled)+'%':!wasWild?'下局挑战 · 触发一次暴走':'下局挑战 · 再快 1 秒'
+  award=cleanCoast&&!late&&spilled<50&&spilled>=20?'收油大师':!kind&&pearls.length===1?'独珠幸存者':!kind&&spilled>=90?'空杯速递':!late&&spilled<20?'金牌骑手':flips>=7?'杂技大师':late?'奶茶都凉了':wasWild?'暴走骑手':t<limit-15?'极速车神':'准点骑手'
+  if(kind)award=quality()>=90&&!late?'完好送达':late?'迟到骑手':quality()<50?'一路颠簸':award
+  goal=late?'下局挑战 · 提前 '+Math.ceil(t-limit)+' 秒送到':spilled>10?'下局挑战 · 保住更多餐品':!wasWild?'下局挑战 · 触发一次暴走':'下局挑战 · 再快 1 秒'
  }
- if(kind){
-  if(!win&&failure==='落水')quote='鱼给了五星，我没收到。'
-  if(win){award=quality()>=90&&!late?'完好送达':late?'迟到骑手':quality()<50?'一路颠簸':award
-   quote=quality()<70?jokes[kind]:'收到啦！这单给你五星。'
-   goal='下次挑战 · 品质 90% 以上'}
-  else if(failure==='翻车')quote='车轮朝天也能配送？'
- }
- if(!win&&!['翻车','落水'].includes(failure)){
-  award=failure;quote=failure==='未达标'?jokes[kind]:failure==='放弃'?'下次出发前先看好订单。':'顾客等到自己去取了。';goal=hints[kind]
- }
+ quote=customerReview(win)
  best.titles=best.titles||[]
  unlocked=!best.titles.includes(award)
  if(unlocked)best.titles.push(award)
@@ -474,6 +510,11 @@ function eligible(o){
  return !o.risk||fleet.selected!==4&&book.wallet>=max(0,o.fee-300)
 }
 function quality(){return clamp(round(100*(1-loss)),0,100)}
+function checkCargo(){
+ if(quality()>0)return false
+ fail('餐品全损')
+ return true
+}
 function earn(n){trip.pay=min(200,trip.pay+n)}
 function hardLanding(){
  let high=air>=1.5
@@ -490,7 +531,7 @@ function cargoStep(dt){
   trip.tilt=angle>PI/4?trip.tilt+dt:0
   if(trip.tilt>.25+1e-8)loss=min(1,loss+dt*protection*(angle>PI/2?.4:.2))
  }
- if(job.risk&&!trip.warn&&(quality()<job.minQ||kind===5&&trip.slams)){
+ if(quality()>0&&job.risk&&!trip.warn&&(quality()<job.minQ||kind===5&&trip.slams)){
   trip.warn=true;say('未达挑战要求',true)
  }
 }
@@ -506,7 +547,8 @@ function payroll(o,q,seconds,problem,speed,boosted,progress){
   add(late>0?'超时':'提前',late<=0?max(0,floor((o.seconds-seconds)*5+1e-6)):late<=5?-late*5:late<=10?25-late*10:-100)
   add('品质',q>=90?100:q>=70?60:q>=50?30:q>=30?-30:q>=10?-80:-o.price-50)
   add('平稳',trip.slams?0:50);add('特技',trip.pay)
- }else if(problem==='放弃')add('放弃订单',-30)
+ }else if(problem==='餐品全损')add('餐品全损赔偿',-50)
+ else if(problem==='放弃')add('放弃订单',-30)
  else if(problem==='超时取消')add('订单取消',-150)
  else if(book.insured<3){waive=true;add('新手免赔',0)}
  else{
@@ -691,14 +733,15 @@ function land(target,impact){
   rear=.32;wheel=.22;trick('后轮滑行',1,14);feedback('后轮滑行',mint,1);splash+=.1
  }else if(err<.29){v*=.91;splash+=.16;feedback('稳住了',gold,1)
  }else{
-  hardLanding();say("slam");breakChain();v*=err>.75?.34:.61
+  hardLanding();if(checkCargo())return
+  say("slam");breakChain();v*=err>.75?.34:.61
   splash+=(ride===1?.7:1)*(1-.06*tune[3])*(1+pen[3])*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
   feedback(a>target?'重摔！再前倾些':'重摔！再后倾些','#ff836e',5);tone(84,.27)
  }
 }
 function step(dt){
  if(mode==='launch'){launchStep(dt);return}
- if(mode!='run')return
+ if(mode!='run'||checkCargo())return
  t=round((t+dt)*120)/120
  if(rage&&floor(t*7)!==floor((t-dt)*7))tone([147,220,294,440,330,294,220,330][floor(t*7)%8],.085)
  if(trip.boosting&&rage<=dt+1e-8){trip.wear[1]++;trip.boosting=false}
@@ -788,6 +831,7 @@ function step(dt){
     pitch=contactAngle*(contactAngle>0?.32:.47);pitchRate=clamp(spin,-3,2)
    }
    if(air>.16)land(target,(v*Math.tan(target)-vy)/airScale)
+   if(mode!=='run')return
    ground=true
   }
  }
@@ -840,6 +884,7 @@ function teaStep(dt,acc){
  }
  for(let d of drops)d.u+=dt;drops=drops.filter(d=>d.u<.48)
  cargoStep(dt)
+ if(checkCargo())return
  if(t>limit+(job.risk?0:20)+1e-7){fail('超时取消');return}
  if(x>=end&&ground){mode='done';result();release();tone(660,.3);setTimeout(()=>tone(880,.4),140)}
 }
@@ -1227,7 +1272,7 @@ function cup(X,Y){
  for(let b of escaped){oval(b.u,b.z,3,3,ink);r(b.u-1,b.z-2,2,1,white)}
  for(let d of drops){let z=d.u;oval(d.s*(22+z*(20+d.k*35)),1-z*85+z*z*290,2,2,'#ffbd66')}
  p.restore()
- label(round(fill*100)+'%',X+W-(mobile?12:16)-28,Y+(mobile?12:16)+98,13,alarm?red:danger?gold:white,2,'center','monospace')
+ label(quality()+'%',X+W-(mobile?12:16)-28,Y+(mobile?12:16)+98,13,alarm?red:danger?gold:white,2,'center','monospace')
 }
 let timer;function hud(){
  let h=mobile?12:16,l=h,b=W-h-24
@@ -1294,9 +1339,8 @@ function rides(left,base){
   }
  }
 }
-function customer(X,Y,scale=1){
+function customer(X,Y,scale=1,mood=min(4,floor(loss*5))){
  p.save();p.translate(round(X),round(Y));p.scale(scale,scale)
- let mood=min(4,floor(loss*5))
  let skin=['#ffdc8d','#ffbd75','#ff9667','#ff7258','#fe464b'][mood]
  oval(0,0,15,15,ink);oval(0,0,13,13,skin)
  for(let sign of [-1,1]){
@@ -1344,7 +1388,7 @@ function panelUI(w,h){
  return Y
 }
 function jobRule(o){
- return o.risk?o.seconds+'秒 · 品质≥'+o.minQ+'%'+(o.kind===5?' · 零重摔':''):o.seconds+'秒 · 翻车最高赔120'+(book.insured<3?' · 免赔余'+(3-book.insured)+'次':'')
+ return o.risk?o.seconds+'秒 · 品质≥'+o.minQ+'%'+(o.kind===5?' · 零重摔':''):o.seconds+'秒 · 全损赔50 · '+(book.insured<3?'翻车免赔余'+(3-book.insured)+'次':'翻车最高赔120')
 }
 function home(mid,B){
  let compact=mobile&&H<460
@@ -1359,7 +1403,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.6',W-left-74,left+12,8,white,1)
+ label('V19.7',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
@@ -1503,6 +1547,27 @@ function nextOrder(){
  history=false;details=false;skipped=false;lowOK=false
  loadOrder()
 }
+function reviewBubble(X,Y,b){
+ const bad=!!b.fail||b.q<50
+ rect(X-108,Y-19,216,39,bad?'#592941':'#264454')
+ rect(X-108,Y-19,3,39,bad?'#ff6868':mint)
+ // Draw only the portrait. Do not reuse the live HUD when revisiting an old bill.
+ p.clearRect(0,0,34,34)
+ customer(16,16,1,b.fail?4:min(4,floor((100-b.q)/20)))
+ c.drawImage(layer,0,0,34,34,X-102,Y-15,30,30)
+ const msg=b.quote||jokes[b.job.kind],size=11
+ let cut=msg.length
+ if(cut>15){
+  cut=Math.ceil(msg.length/2)
+  for(let i=4;i<min(15,msg.length-3);i++){
+   if('，。？！'.includes(msg[i])){cut=i+1;break}
+  }
+ }
+ const first=msg.slice(0,cut)
+ const second=msg.slice(first.length),left=X-67
+ label(first,left,Y-(second?7:0),min(size,170/first.length),white,0,'left')
+ if(second)label(second,left,Y+7,min(size,170/second.length),bad?'#ffbf80':mint,0,'left')
+}
 function receipt(){
  buttons=[]
  const X=W/2,Y=panelUI(min(W-8,288),348),b=bill,ok=!b.fail,accent=ok?mint:peach
@@ -1513,25 +1578,29 @@ function receipt(){
  label('迟到 '+late.toFixed(1)+'s    品质 '+b.q+'%    路程 '+b.progress+'%',X,Y+69,11,white)
  rect(X-109,Y+82,218,1,plum)
  if(!details){
+  const split=b.rows.length>3
   b.rows.forEach(([title,n],i)=>{
-   let yy=Y+97+i*(b.rows.length>5?16:18)
-   label(title,X-101,yy,11,white,0,'left')
-   label(sign(round(n*clamp(pct*b.rows.length-i,0,1))),X+100,yy,12,n<0?peach:mint,0,'right','monospace')
+   const yy=Y+93+(split?floor(i/2):i)*16,u=split?(i%2?7:-103):-102
+   label(title,X+u,yy,10,white,0,'left')
+   label(sign(round(n*clamp(pct*b.rows.length-i,0,1))),X+u+(split?96:204),yy,11,n<0?peach:mint,0,'right','monospace')
   })
-  if(b.rows.length<5)label(b.fail?(b.waive?'新手免赔 · 磨损照记':book.wallet<0?'已负债 · 车库可免费借应急车':b.total<0?'付费上班，今天又亏了。':b.quote):'挑战成功 · 额外计入特技收入',X,Y+170,10,pale)
+  if(b.rows.length<=2){
+   const note=b.waive?'新手免赔 · 磨损照记':book.wallet<0?'已负债 · 车库可免费借应急车':b.fail?(b.fail==='餐品全损'?'品质归零 · 配送终止':'本单未送达'):'挑战成功 · 额外计入特技收入'
+   label(note,X,Y+128,10,pale)
+  }
  }else{
   parts.forEach((n,i)=>{
-   let u=X+(i%2?53:-53),j=Y+102+floor(i/2)*23
-   label(n+'  −'+b.wear[i],u,j,11,b.wear[i]?peach:pale)
+   let u=X+(i%2?53:-53),j=Y+93+floor(i/2)*16
+   label(n+'  −'+b.wear[i],u,j,10,b.wear[i]?peach:pale)
   })
-  label(vehicles[b.ride][0]+' · 维修另计',X,Y+173,10,white)
  }
+ reviewBubble(X,Y+161,b)
  rect(X-108,Y+191,216,37,'#402d4d')
  label('本单',X-101,Y+209,10,pale,0,'left')
  label(sign(round(pct*b.total)),X-47,Y+209,17,b.total<0?peach:gold)
  label('余额',X+13,Y+209,10,pale);coin(X+64,Y+209,book.wallet)
  label('空翻 '+b.flips+' 圈   ·   极速 '+b.peak+'   ·   '+(b.fail?'特技分 ':'特技 ')+b.pay+(b.fail?'':' 币'),X,Y+242,10,white)
- let msg=b.ride!==4&&!roadworthy(b.ride)?'车辆停驶 · 请维修或换车':b.unlocks.length?'解锁 '+b.unlocks.join(' · '):b.fail?b.goal:b.newPB||b.quote
+ let msg=details?vehicles[b.ride][0]+' · 维修另计':b.ride!==4&&!roadworthy(b.ride)?'车辆停驶 · 请维修或换车':b.unlocks.length?'解锁 '+b.unlocks.join(' · '):b.fail?b.goal:b.newPB||b.goal
  label(msg,X,Y+261,min(10,211/msg.length),accent)
  button(X-54,Y+284,106,details?'工资明细':'磨损 −'+b.wear.reduce((a,b)=>a+b,0)+'  ›',()=>{details=!details;skipped=true},plum,white,10,23)
  button(X+54,Y+284,106,'维修 / 改装',()=>{if(history)history=false;else nextOrder();openGarage()},ocean,mint,10,23)
