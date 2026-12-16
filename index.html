@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.7</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.8</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -139,6 +139,7 @@ function result(){
  best.peak=max(peak,best.peak||0);best.flips=max(flips,best.flips||0)
  settle(win)
 }
+const gravity=()=>ride===13?172:220
 const end=12400;let limit=55
 let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,fast,freeLift,liftV,pearls,rumble
 let tier,hold,bonus,bonusTime,moveName,lastWheel
@@ -200,6 +201,8 @@ function weightTransfer(dt,hill,throttle){
  // Leave some travel for the rider to counter a high-speed pitch-up.
  // On a climb a short tap shifts the rider before it lifts the wheel.
  let back=max(0,-lean)
+ if(ride===10&&throttle&&rise>0)load*=1.32
+ if(ride===11)load*=.56
  let target=load-lean*(.26+abs(load)*(load*lean>0?.58:.28))
  if(rise>0){
   let uphill=clamp(rise*5,0,1)
@@ -220,7 +223,7 @@ function airControl(dt,h,target){
  let clearance=y-h
  let reverse=dir*spin>0
  turnTime=dir&&!reverse?min(.55,turnTime+dt*(dir<0?1:airScale)):0
- let turn=dir?-dir*(6.4+turnTime*6)*(1-.01*tune[1])*(ride===2?1.12:1):0
+ let turn=dir?-dir*(6.4+turnTime*6)*(1-.01*tune[1])*(ride===11?.48:1):0
  // Keep the first 160 ms of rear input independent of vehicle speed.
  if(dir<0){
   const ramp=clamp((turnTime-.16)/.18,0,1), blend=ramp*ramp*(3-2*ramp)
@@ -242,7 +245,7 @@ function airControl(dt,h,target){
  a+=spin*dt
 }
 
-const cap=()=>rage>0?topSpeed:(310+15*tier)*(1+tune[1]*.03)*(1-pen[1])
+const cap=()=>rage>0?topSpeed:min(topSpeed,(310+15*tier)*(ride===12?1.26:1)*(1+tune[1]*.03)*(1-pen[1]))
 function launchStep(dt){
  let old=launchTime
  launchTime=min(launchDuration,launchTime+dt)
@@ -403,9 +406,8 @@ let routeId,weatherPlan,bumps,springs,fans,lips,launchPads,bowls
 let fanHits,weather,unlocks=[],garage=false,previewBike=0
 const vehicles=[
  ['柠檬小电驴','#ffca38','#ef7737','均衡操控','初始车辆'],
- ['薄荷减震车','#6ffff0','#1397ad','落地冲击减轻 30%','完成 1 次配送'],
- ['莓果旋风','#ff8eca','#a047ba','空翻转速提升 12%','累计完成 3 圈空翻'],
- ['熔岩闪电','#ff663f','#9b3044','地面动力提升 12%','累计完成 3 次配送']
+ // Retired save slots 1–3. Do not renumber any other vehicle.
+ null,null,null
 ]
 let fleet={deliveries:best.time?1:0,spins:best.flips||0,selected:0}
 try{Object.assign(fleet,JSON.parse(localStorage.getItem('tea-fleet-11')||'{}'))}catch{}
@@ -425,14 +427,23 @@ vehicles.push(
  ['应急小电驴','#abc8ec','#476386','免维修 · 仅接日常单','欠款或自有车全停驶时可借'],
  ['小核','#bac7e3','#485372','曜石黑  ·  压坡加速收益 +10%','初始车辆'],
  ['小九','#f4faff','#3acfeb','云朵白  ·  湿地抓地力 +8%','初始车辆'],
- ['小牛','#cee6ff','#557ebf','冰川蓝  ·  货损 −8%','初始车辆']
+ ['小牛','#cee6ff','#557ebf','冰川蓝  ·  货损 −8%','初始车辆'],
+ ['小雅','#ff8f27','#ac3d21','熔橙黑  ·  地面动力 +8%','初始车辆'],
+ ['小爱','#ffb4ca','#cc6287','蜜桃粉  ·  落地冲击 −15%','初始车辆'],
+ ['二手鬼火','#ff536a','#8c246e','动力极强 · 容易翘头','上坡提前前倾，松油压住车头'],
+ ['送餐三轮车','#51e4bc','#1f8488','底盘稳 · 空翻困难','适合鸡蛋和蛋糕，少做空翻'],
+ ['暗夜骑士','#9d91ff','#533fa3','极速高 · 惯性大','下坡前先收油，留足刹车距离'],
+ ['反重力外卖车','#6af6ff','#367bbc','滞空时间长 · 落点更远','适合连翻，提前调整落地角度']
 )
-const garageOrder=[0,5,6,7,1,2,3,4]
-const slot='tea-courier-v19'
+const garageOrder=[0,5,6,7,8,9,10,11,12,13,4]
+const shopPrices={10:3000,11:5000,12:8000,13:15000}
+const slot='tea-courier-v198',legacySlot='tea-courier-v19'
+let migrating=false,refund=0
 let book={rev:0,wallet:0,normal:0,insured:0,serial:0,bag:[],last:-1,bikes:vehicles.map(factory),fleet,best}
 let dirty=false,stale=false
 try{
- const raw=localStorage.getItem(slot)
+ let raw=localStorage.getItem(slot)
+ if(!raw){raw=localStorage.getItem(legacySlot);migrating=!!raw}
  if(raw){book=JSON.parse(raw);fleet=book.fleet;best=book.best}
 }catch{dirty=true}
 function save(){
@@ -444,11 +455,19 @@ function save(){
  }catch{dirty=true;return false}
 }
 window.addEventListener('storage',e=>{if(e.key===slot&&e.newValue&&JSON.parse(e.newValue).rev!==book.rev)stale=true})
-if(book.bikes.length<vehicles.length){
- while(book.bikes.length<vehicles.length)book.bikes.push(factory())
- save()
+while(book.bikes.length<vehicles.length)book.bikes.push(factory())
+if(migrating){
+ // Refund the price of every purchased tier, including disabled ones.
+ for(const id of [1,2,3]){
+  for(const n of book.bikes[id].own)refund+=prices.slice(0,n).reduce((sum,cost)=>sum+cost,0)
+  book.bikes[id]=factory()
+ }
+ book.wallet+=refund
+ if(book.lastBill)book.lastBill.unlocks=[]
 }
-function available(i){return [true,fleet.deliveries>=1,fleet.spins>=3,fleet.deliveries>=3,false,true,true,true][i]}
+function available(i){
+ return i!==4&&garageOrder.includes(i)&&(!shopPrices[i]||book.bikes[i].bought===true)
+}
 function roadworthy(i){return available(i)&&book.bikes[i].hp.slice(0,4).every(h=>h>0)}
 function canBorrow(){return book.wallet<0||!garageOrder.some(roadworthy)}
 function canRide(i){return i===4?(book.active?.ride===4||canBorrow()):roadworthy(i)}
@@ -456,9 +475,8 @@ function autoRide(){
  if(!canRide(fleet.selected))fleet.selected=garageOrder.find(canRide)
 }
 function reward(win){
- let before=vehicles.map((_,i)=>available(i))
  fleet.deliveries+=Number(win);fleet.spins+=flips
- unlocks=vehicles.filter((_,i)=>!before[i]&&available(i)).map(v=>v[0])
+ unlocks=[]
 }
 function nextFood(){
  if(!book.bag.length){
@@ -494,6 +512,10 @@ function deal(){
  }
 }
 autoRide()
+if(migrating){
+ if(book.active&&!garageOrder.includes(book.active.ride))book.active.ride=fleet.selected
+ save()
+}
 if(!book.offer){deal();save()}
 else if(!book.offer.route){book.offer.route=book.active?.route??drawRoute();save()}
 let job,kind,ride,tune,health,pen,protection,trip,bill,receiptAt=0
@@ -707,7 +729,7 @@ function cleanAngle(z,speed){
  return .16-(w===2||w===4?.025:0)-.025*clamp((speed-200)/190,0,1)
 }
 function land(target,impact){
- impact*=(ride===1?.7:1)*(1-tune[3]*.06)*(1+pen[3])
+ impact*=(ride===9?.85:ride===11?.65:1)*(1-tune[3]*.06)*(1+pen[3])
  rumble=min(1,impact/210);splash+=rumble*.12;liftV=-140;for(let b of pearls)b.dz+=impact*.46
  let err=abs(wrap(a-target)),turns=round(a/(2*PI))
  shock=1
@@ -735,7 +757,7 @@ function land(target,impact){
  }else{
   hardLanding();if(checkCargo())return
   say("slam");breakChain();v*=err>.75?.34:.61
-  splash+=(ride===1?.7:1)*(1-.06*tune[3])*(1+pen[3])*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
+  splash+=(ride===9?.85:ride===11?.65:1)*(1-.06*tune[3])*(1+pen[3])*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
   feedback(a>target?'重摔！再前倾些':'重摔！再后倾些','#ff836e',5);tone(84,.27)
  }
 }
@@ -762,12 +784,12 @@ function step(dt){
    throttle?pace*max(0,abs(sin(hill))-.28)*(wet()?1.28:.8):0
   slip=clamp(slip+dt*(skid>slip?(skid-slip)*11:-(throttle||braking()?1.12:3.5)),0,1)
   if(slip>.26&&v>20)trip.skid+=dt
-  grip=clamp((ride===6&&wet()?1.08:1)*(1+.04*tune[2])*(1-pace*(1.13-slick))*(1-slip*.64),.28,1)
+  grip=clamp((ride===11?1.16:ride===6&&wet()?1.08:1)*(1+.04*tune[2])*(1-pace*(1.13-slick))*(1-slip*.64),.28,1)
  }else{grip=1;slip=max(0,slip-dt*2)}
  backTime=ground&&steering()<-.1?backTime+dt:0
  if(ground)weightTransfer(dt,hill,throttle)
  let extra=pump(dt,hill)
- let acc=ground?((throttle?(201.6+16*tier+(ride===3?24:0))*(1+.05*tune[0])*(1-pen[0])-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
+ let acc=ground?((throttle?(201.6+16*tier)*(ride===8?1.08:ride===10?1.34:1)*(1+.05*tune[0])*(1-pen[0])-(ride===12?.615:.764)*v:-(82+.2*v)*(ride===12?.29:.45))-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
 
  if(ground&&wet())acc*=throttle?.9:.60
  // On a climb a light front wheel costs drive. Forward lean keeps traction.
@@ -781,7 +803,7 @@ function step(dt){
  pumpGrace=max(0,pumpGrace-dt)
  if(!rage&&!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
  if(ground&&acc>0&&throttle)acc*=grip
- if(braking()){acc=ground?-(wet()?232:348)*grip*(1+.04*tune[2])*(1-pen[2])-48*sin(hill):-68;boost=0}
+ if(braking()){acc=ground?-(wet()?232:348)*(ride===12?.8:1)*grip*(1+.04*tune[2])*(1-pen[2])-48*sin(hill):-68;boost=0}
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
@@ -809,7 +831,7 @@ function step(dt){
   vy*=airScale;spin=clamp(pitchRate,-3,3);pitch=pitchRate=0
  }
  if(!ground){
-  air+=dt;vy+=(lift(x,y,v)-220-(steering()>.55?65:0))*airScale**2*dt;y+=vy*dt
+  air+=dt;vy+=(lift(x,y,v)-gravity()-(steering()>.55?65:0))*airScale**2*dt;y+=vy*dt
   airControl(dt,h,target)
   let headX=x-25*sin(a),headY=y+25+24*cos(a)
   if((h< -200&&y<=-45)||(h>=-200&&height(ox)<-200&&y<h-7)){fail('落水');return}
@@ -837,6 +859,7 @@ function step(dt){
  }
  if(ground){
   flight=null;air=0;y=h;vy=v*Math.tan(target);let pose=target-lean*(pressing?.06:.27)+pitch+clamp(acc*.00045,-.15,.12)+rear*.53
+  if(ride===10&&throttle)pose+=.14*max(0,1-lean)
   if(lean<0&&target>0)pose+=lean*.16*clamp(target*4,0,1)
   // Compress passive lift progressively as the climb steepens. A sustained
   // pull can still lift the front wheel all the way over. Air rotation is free.
@@ -1153,7 +1176,7 @@ function paintShell(id){
   fill(D,9,-32,10,-35,14,-36,15,-39,17,-39,21,-34,19,-31,14,-32)
   fill(S,14,-36,16,-38,20,-34,16,-35)
   pen(W,15,-38,17,-37,19,-35);bar(9,-34,5,1,M)
- }else{
+ }else if(id===7){
   // Angular pearl-blue panels, yellow sill markers, high split mirrors.
   fill(D,-28,-23,-30,-27,-22,-26,-18,-23,-16,-20,-23,-20)
   pen(B,-27,-23,-29,-26,-23,-25,-19,-23)
@@ -1178,7 +1201,111 @@ function paintShell(id){
   fill(D,5,-41,8,-43,12,-42,11,-39,6,-39)
   fill(D,22,-42,26,-44,29,-43,28,-40,23,-40)
   pen(B,5,-41,8,-43,11,-42);pen(I,23,-42,26,-44,29,-43);bar(7,-42,4,1,F);bar(24,-43,4,1,B);bar(25,-42,3,1,F);pen(B,13,-35,13,-38,11,-40);pen(B,19,-34,21,-38,23,-39)
+ }else if(id===8){
+  // Xiao Ya: tinted screen, low charcoal chassis, orange GT wedge.
+  const orange='#ff7c0b',burnt='#c94613'
+  fill(N,-25,-21,-11,-22,-6,-18,-6,-11,7,-11,11,-25,18,-28,13,-15,9,-7,-9,-7,-14,-14,-23,-15)
+  fill(S,-23,-20,-18,-22,-10,-21,-7,-17,-12,-19,-19,-19,-21,-14)
+  pen(M,-23,-19,-19,-21,-11,-21,-8,-19)
+  fill(D,-16,-16,-14,-19,-11,-19,-8,-15,-10,-12,-14,-13)
+  pen(orange,-15,-17,-12,-19,-10,-18,-8,-14)
+  for(let j=0;j<4;j++)bar(-25+j,-15+2*j,4,1,A)
+  bar(-16,-10,10,3,S);bar(-10,-11,18,1,M);bar(-9,-12,15,1,L)
+  bar(-7,-9,7,2,D);bar(-6,-9,5,1,S)
+  fill(D,9,-27,12,-36,18,-34,26,-25,26,-23,19,-19,14,-11,9,-14)
+  fill(S,11,-28,14,-33,18,-32,24,-26,16,-28)
+  pen(L,14,-33,18,-32,23,-27);pen(M,11,-25,14,-31)
+  fill(orange,11,-26,18,-26,23,-24,19,-22,14,-13,11,-17)
+  fill(burnt,11,-22,15,-20,14,-14,11,-17)
+  pen('#ffc774',12,-25,18,-25,22,-24)
+  pen(W,21,-25,25,-24);pen(D,13,-23,16,-23,15,-22,13,-22);bar(17,-23,3,1,D);bar(18,-22,1,1,D)
+  fill(N,9,-33,11,-37,14,-38,16,-35,15,-32)
+  pen(L,10,-36,14,-37,15,-36)
+  fill(D,18,-32,20,-42,21,-37,21,-29)
+  pen(M,19,-33,20,-41)
+  pen(S,11,-14,15,-17,20,-17,24,-14);bar(15,-17,5,1,M)
+ }else if(id===9){
+  // Xiao Ai: peach saddle, rounded cream side panels and rose headlight bezel.
+  const coral='#e47d88',rose='#ffb1af',milk='#fff2df',lilac='#d6c8e1'
+  bar(-22,-31,2,10,L)
+  fill(D,-28,-31,-27,-34,-24,-36,-19,-36,-16,-34,-16,-31,-18,-29,-25,-29)
+  fill(rose,-27,-31,-26,-34,-23,-35,-19,-35,-17,-33,-17,-31,-20,-30,-25,-30)
+  bar(-25,-34,5,1,milk);bar(-23,-30,5,1,coral)
+  fill(coral,-26,-17,-23,-22,-7,-21,-4,-17,-5,-14,-3,-12,9,-12,10,-8,-8,-7,-16,-13,-23,-14)
+  fill(rose,-24,-18,-22,-21,-7,-20,-6,-15,-7,-12,9,-12,9,-9,-8,-8,-15,-14)
+  fill(milk,-25,-17,-23,-21,-13,-21,-10,-19,-12,-14,-17,-13,-23,-15)
+  pen(coral,-21,-16,-20,-18,-18,-16,-17,-18,-16,-16)
+  pen(milk,-9,-12,7,-12,10,-14);bar(-6,-10,9,1,'#f99a99')
+  fill(D,7,-8,10,-20,9,-29,12,-33,18,-33,22,-29,22,-20,18,-18,12,-15,10,-8)
+  fill(lilac,8,-9,11,-21,10,-28,13,-32,18,-32,21,-28,21,-20,14,-18,10,-10)
+  fill(W,11,-24,12,-30,16,-32,19,-30,18,-22,13,-18,11,-13)
+  pen(milk,7,-9,10,-11,12,-19);bar(13,-21,2,2,coral)
+  fill(W,10,-12,12,-16,16,-18,21,-17,24,-15,25,-13,19,-15,15,-15,11,-11)
+  pen(lilac,12,-14,15,-16,20,-16,24,-14)
+  bar(10,-36,6,4,lilac);bar(11,-37,4,3,W);bar(15,-36,4,2,D)
+  for(let j=-6;j<=6;j++){
+   const width=round(Math.sqrt(36-j*j)*.86)
+   bar(20-width,-27+j,2*width+1,1,D)
+   if(abs(j)<6)bar(21-width,-27+j,2*width-1,1,rose)
+   if(abs(j)<5)bar(22-width,-27+j,2*width-3,1,N)
+  }
+  pen(W,18,-29,20,-30,22,-30);bar(19,-28,2,2,milk);bar(22,-25,1,1,L)
+ }else if(id===10){
+  // Scuffed hot-rod panels and a rising two-stroke style tail.
+  fill(D,-31,-24,-17,-23,-8,-20,-5,-10,-14,-14,-25,-15)
+  fill('#d92654',-30,-23,-19,-22,-8,-19,-6,-13,-14,-17,-24,-16)
+  pen('#ff9391',-29,-23,-16,-21,-9,-19)
+  pen(A,-26,-19,-18,-19,-20,-17,-13,-18,-8,-14)
+  bar(-27,-10,14,4,S);bar(-27,-10,11,1,M);bar(-28,-10,3,4,D);bar(-28,-9,2,2,'#ff7157')
+  pen('#f34465',-8,-12,9,-12,14,-20);bar(-8,-9,15,1,'#ffb835')
+  fill(D,9,-12,11,-27,8,-35,15,-33,21,-29,28,-19,17,-20,13,-13)
+  fill('#dc2854',11,-16,12,-28,17,-29,24,-22,18,-23,16,-21)
+  pen(A,13,-19,17,-26,17,-23,21,-25)
+  pen(W,19,-24,23,-22,26,-22);pen('#ff4c7c',12,-16,18,-18,25,-14)
+  bar(9,-35,10,2,M);bar(13,-36,4,2,D)
+ }else if(id===11){
+  // Utility trike with an insulated delivery trunk and a low step.
+  fill(D,-33,-16,-33,-35,-14,-35,-12,-31,-12,-15)
+  bar(-32,-34,19,16,'#167172');bar(-32,-33,18,11,'#4addb7')
+  bar(-31,-34,16,2,'#b2ffde');bar(-32,-30,19,2,N);bar(-24,-30,3,3,W)
+  bar(-31,-22,16,2,W);bar(-33,-17,24,3,N);bar(-31,-17,19,1,M)
+  pen(W,-27,-24,-24,-26,-22,-26,-19,-24);bar(-28,-24,11,1,W)
+  fill('#36bd9e',-13,-19,-7,-21,-4,-17,-6,-12,10,-12,13,-24,18,-22,10,-8,-10,-8)
+  bar(-8,-11,17,2,'#186566');bar(-10,-9,18,1,L)
+  fill(D,9,-19,10,-32,15,-34,23,-30,24,-20,17,-18)
+  fill('#5ef4bf',11,-21,11,-31,16,-32,21,-29,22,-22,16,-21)
+  bar(13,-30,3,8,'#219985');bar(19,-28,5,5,N);bar(21,-27,3,3,'#fff8b4')
+  bar(13,-17,10,2,'#39bd99');bar(12,-34,8,2,S)
+ }else if(id===12){
+  // Violet midnight racer, long pointed nose and a dark swept windscreen.
+  const UV='#ad7aff',violet='#6332cb'
+  fill(D,-31,-24,-14,-22,-6,-17,-8,-12,-28,-17)
+  fill(violet,-29,-23,-15,-21,-9,-17,-13,-16,-24,-18)
+  pen(UV,-28,-22,-17,-21,-11,-17);pen('#ff61cb',-28,-20,-17,-18)
+  pen(UV,-12,-11,8,-11,14,-22);bar(-7,-9,14,1,C)
+  fill(D,7,-12,12,-28,9,-37,15,-36,24,-28,31,-21,23,-19,15,-20)
+  fill(S,13,-31,12,-36,18,-33,23,-27);pen(B,12,-36,16,-34,21,-29)
+  fill(violet,10,-16,13,-28,22,-27,27,-23,17,-24)
+  pen(UV,10,-17,15,-27,22,-26);pen(C,18,-24,24,-22,29,-22);bar(26,-22,3,1,W)
+  pen(violet,12,-15,17,-18,25,-14);bar(16,-18,5,1,UV)
+ }else if(id===13){
+  // Floating ring drive with swept nacelles and a split tail.
+  const ice='#57f8ff',lilac='#ad88fe'
+  fill(D,-30,-19,-24,-24,-7,-23,4,-17,14,-22,22,-21,10,-7,-9,-7)
+  fill(B,-28,-19,-20,-22,-8,-22,-13,-17,-23,-16)
+  pen(W,-27,-19,-21,-22,-12,-22);bar(-26,-18,12,2,ice)
+  fill(F,-15,-15,9,-15,17,-20,9,-10,-8,-10)
+  pen(ice,-9,-11,7,-11,14,-17);bar(-7,-9,13,1,lilac)
+  fill(D,8,-19,12,-32,17,-35,23,-29,30,-24,25,-18,14,-18)
+  fill(I,10,-20,14,-32,18,-33,23,-27,28,-25,23,-23,16,-24)
+  fill(F,14,-31,17,-33,22,-27,16,-28)
+  pen(ice,16,-22,23,-21,28,-24);bar(20,-20,4,1,W)
+  pen(lilac,15,-16,21,-17,26,-14);bar(9,-35,8,2,ice)
+  for(const z of [-31,24]){
+   bar(z,-13,8,4,F);bar(z+1,-12,6,1,W);bar(z,-10,8,1,ice)
+  }
  }
+
  // Reflector, axle pin, grips and tail lamp.
  bar(15,-13,2,4,D);bar(15,-13,1,3,A);bar(16,-9,2,2,L)
  bar(7,-34,7,3,D);bar(8,-34,5,1,M);bar(7,-33,1,2,S)
@@ -1186,11 +1313,22 @@ function paintShell(id){
  pen(S,-22,-23,-20,-24,-11,-24,-6,-23,-4,-22)
  pen(id===7?B:M,-21,-24,-14,-24);bar(-11,-23,1,2,S)
  bar(-26,-20,4,2,D);bar(-26,-20,3,1,'#ff7753');bar(-26,-19,3,1,'#f02a4c')
+ if(id===9){
+  fill('#f39399',-25,-22,-22,-26,-9,-26,-4,-24,-3,-21,-15,-21)
+  fill('#ffbfaf',-23,-23,-20,-25,-8,-25,-5,-23,-6,-22,-16,-22)
+  pen('#ffeece',-21,-25,-12,-25);bar(-11,-24,1,2,'#ffe7d0');bar(-8,-24,1,2,'#ffe7d0')
+  pen(W,-28,-23,-26,-26,-23,-26)
+ }
+ if(id===11){bar(-30,-22,15,2,W);bar(-32,-19,18,2,'#207a79')}
+
  shells.set(id,img)
  return img
 }
 function cityBike(id){
  const black='#101424',accent=vehicles[id][1]
+ if(id===11){
+  oval(-26,-10,8,8,black);oval(-26,-10,6,6,'#517481');oval(-26,-10,4,4,black);oval(-26,-10,2,2,accent)
+ }
  for(const u of [-16,16]){
   oval(u,-8,8,8,black);oval(u,-8,6,6,'#4a526e');oval(u,-8,5,5,'#171e32')
   for(let j=0;j<5;j++){
@@ -1198,6 +1336,15 @@ function cityBike(id){
    line(u,-8,u+cos(q)*5,-8+sin(q)*5,'#778295')
   }
   oval(u,-8,3,3,'#9aa5b4');oval(u,-8,2,2,black);r(u,-9,1,2,accent)
+ }
+ if(id===13){
+  for(const u of [-16,16]){
+   for(let j=0;j<14;j++){
+    let theta=clock*4+j*PI/7
+    r(u+5*cos(theta),-8+5*sin(theta),1,1,j%3?accent:white)
+   }
+   if(!garage&&!ground)for(let j=0;j<3;j++)r(u-3+j*3,-2,1,2+floor(6*rand(floor(12*clock)+j)),accent)
+  }
  }
  p.imageSmoothingEnabled=false
  p.drawImage(shells.get(id)||paintShell(id),-34,-47)
@@ -1224,9 +1371,6 @@ function bike(X,Y,angle){
  line(17,-8,11,-26,ink,5);line(17,-10,12,-25,paint,2)
  panel(-17,-14,30,8,gold);r(-12,-14,21,5,ink)
  oval(-13,-15,13,7,ink);oval(-13,-15,11,5,gold);r(-21,-13,17,3,paint);r(-24,-17,4,3,red);r(-18,-18,9,1,white)
- if(id===1)for(let i=0;i<3;i++)r(-20+i,-10+i*2,8,1,gold)
- if(id===2){line(-30,-11,-21,-15,gold,3);line(-33,-16,-22,-18,paint,3)}
- if(id===3){line(-31,-10,-19,-12,ink,4);r(-33,-9,6,2,gold);line(14,-20,26,-24,paint,3)}
  panel(-19,-24,20,5,'#784565',1)
  panel(-29,-40,19,19,gold);r(-27,-36,15,2,paint);r(-27,-34,3,11,paint)
  r(-22,-33,6,8,white);r(-23,-34,8,2,ink);r(-19,-36,1,3,ink);r(-21,-28,4,2,'#a25249')
@@ -1246,7 +1390,7 @@ function bike(X,Y,angle){
  panel(-1,-29,18,5,gold,1);oval(-5,-23,5,5,ink);oval(-5,-23,3,3,'#f28b30')
  r(9,-23,2,4,ink);r(5,-19,3,2,'#ff9780');r(10,-17,2,1,ink)
  if(id>=5){
-  const stripe=['#edfaff','#24edff','#264369'][id-5]
+  const stripe=['#edfaff','#24edff','#264369','#28283d','#fff1ec','#ffe04a','#216185','#241c48','#f0e0ff'][id-5]
   r(-10,-32,2,6,stripe);r(-8,-35,3,3,stripe);r(-7,-26,5,2,stripe)
   if(id===5){r(-8,-29,8,2,'#202333');r(0,-29,13,2,'#202333')}
  }
@@ -1304,7 +1448,7 @@ function predict(){
   else if(!gas&&!keys.Space&&!pumpGrace)acc=-coastAir
   speed=max(0,speed+acc/60);z+=speed/60
   if(q<164&&fans.some(b=>previous<=b&&z>b))w=max(w,50*airScale)
-  w+=(lift(z,q,speed)-220-(steering()>.55?65:0))*airScale**2/60;q+=w/60
+  w+=(lift(z,q,speed)-gravity()-(steering()>.55?65:0))*airScale**2/60;q+=w/60
   let h=height(z)
   if(h> -200&&q<=h)return [z,h,slope(z),q<h-8]
   if(h< -200&&q< -45)return [z,-45,0,true]
@@ -1378,6 +1522,7 @@ function coin(X,Y,n,align='center'){
  rect(u-4,Y-5,9,10,'#ee932d');rect(u-5,Y-4,11,7,gold);rect(u-1,Y-3,2,6,'#c36d32')
  label(n,u+10,Y,12,n<0?peach:gold,0,'left','monospace')
 }
+if(refund){toast='旧车改装费已退还 '+refund+' 金币';toastAt=performance.now()+4000}
 function notify(msg){toast=msg;toastAt=performance.now()+1650}
 function ask(title,body,yes,action){modal={title,body,yes,action};buttons=[]}
 function panelUI(w,h){
@@ -1403,7 +1548,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.7',W-left-74,left+12,8,white,1)
+ label('V19.8',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
@@ -1419,7 +1564,10 @@ function home(mid,B){
  }
  let y=B-40
  if(active)button(mid,y,200,'放弃已接订单',abandon,plum,peach)
- else button(mid,y,162,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 · 耐久 '+min(...health)+'%',openGarage,ocean,mint,11)
+ else{
+  button(mid-45,y,120,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 '+min(...health)+'%',openGarage,ocean,mint,10)
+  button(mid+62,y,86,'金币车行 ›',()=>{openGarage();previewBike=garageOrder.find(i=>shopPrices[i]&&!available(i))??10},'#834258',gold,11)
+ }
  button(mid,B,162,active?'按住重新起步':'»  按住蓄力',null,gold,ink,17,33)
  schemeButton(B+33)
  if(garage)showroom()
@@ -1443,7 +1591,24 @@ function openGarage(){
 function browse(n){
  previewBike=garageOrder[(garageOrder.indexOf(previewBike)+n+garageOrder.length)%garageOrder.length];preview=false;marked.clear();tone(540)
 }
+function buyBike(){
+ const id=previewBike,price=shopPrices[id],car=book.bikes[id]
+ if(!price||available(id)||book.active||!garage)return
+ if(book.wallet<price){notify('还差 '+(price-book.wallet)+' 金币，先去送餐吧');return}
+ ask('购买'+vehicles[id][0]+'？','支付 '+price+' · 剩余 '+(book.wallet-price)+' 金币','购买并骑上',()=>{
+  if(available(id)||book.wallet<price||book.active||stale)return
+  const prior=fleet.selected
+  car.bought=true;fleet.selected=id;book.wallet-=price
+  if(!save()){
+   car.bought=false;fleet.selected=prior;book.wallet+=price
+   notify('保存失败，本次未扣款');return
+  }
+  selectJob();lowOK=false;tab='改装';part=0;sparks=performance.now()
+  tone(880);notify('已骑上'+vehicles[id][0])
+ })
+}
 function chooseRide(){
+ if(shopPrices[previewBike]&&!available(previewBike)){buyBike();return}
  if(!canRide(previewBike)){notify(previewBike===4?'当前无需借车':available(previewBike)?'请先修复停驶部件':vehicles[previewBike][4]);return}
  fleet.selected=previewBike;if(previewBike===4)book.risky=false;save();selectJob();garage=false;lowOK=false;tone(880)
 }
@@ -1476,7 +1641,7 @@ function showroom(){
  let X=W/2,Y=panelUI(min(W-8,300),350),id=previewBike,car=book.bikes[id],bikeInfo=vehicles[id]
  let own=available(id),locked=!own&&id!==4,can=canRide(id),editing=own&&id!==4
  let q=Y+19
- label('改装车库',X-106,q,13,gold,0,'left');coin(X+19,q,book.wallet)
+ label(locked?'金币车行':'改装车库',X-106,q,13,gold,0,'left');coin(X+19,q,book.wallet)
  button(X+94,q,28,'×',()=>garage=false,plum,white,17,23)
  const display=id>=5
  p.clearRect(0,0,W,H);p.save();p.translate(round(X),round(Y+92))
@@ -1492,7 +1657,7 @@ function showroom(){
   r(X+cos(j*5)*48*u,Y+63+sin(j*5)*40*u+10*u*u,2,3,j%2?white:gold)
  }
  if(display){
-  const scale=viewLevels()[4]||part===4?1.45:id===7?1.55:1.7
+  const scale=viewLevels()[4]||part===4?1.45:[7,8,12,13].includes(id)?1.55:1.7
   c.drawImage(layer,round(X)-44,round(Y+92)-50,88,55,X-44*scale,Y+92-50*scale,88*scale,55*scale)
  }else c.drawImage(layer,0,0)
  button(X-87,Y+65,34,'‹',()=>browse(-1),plum,white,20,32)
@@ -1535,11 +1700,22 @@ function showroom(){
    button(X-55,Y+293,106,'各修10 · '+cost(10)+'币',()=>repair(10),ocean,mint,10)
    button(X+55,Y+293,106,'修满 · '+cost(100)+'币',()=>repair(100),'#a44a60',white,10)
   }
+ }else if(locked){
+  const price=shopPrices[id],need=price-book.wallet
+  rect(X-107,Y+145,214,60,'#3b294c')
+  label('永久购入',X,Y+160,10,pale)
+  coin(X,Y+184,price)
+  label(bikeInfo[4],X,Y+222,11,white)
+  label('独立耐久 · 支持六项改装',X,Y+243,10,pale)
+  label(need>0?'还差 '+need+' 金币':'购车后剩余 '+(-need)+' 金币',X,Y+270,12,need>0?peach:mint)
+  button(X,Y+290,130,'返回我的车库',openGarage,plum,white,10,21)
+  button(X,Y+325,216,'购买  ·  '+price+' 金币',buyBike,need>0?plum:gold,need>0?pale:ink,12,27)
+  return
  }else{
-  label(locked?'尚未解锁':can?'免费借用':'暂不可借',X,Y+166,16,gold)
+  label(can?'免费借用':'暂不可借',X,Y+166,16,gold)
   label(bikeInfo[4],X,Y+192,11,white)
   label('已送达 '+fleet.deliveries+' 单   ·   空翻 '+fleet.spins+' 圈',X,Y+216,11,mint)
-  label(id===4?'还清欠款且有可用车辆后自动归还':'完成条件即可解锁',X,Y+250,10,pale)
+  label('还清欠款且有可用车辆后自动归还',X,Y+250,10,pale)
  }
  button(X,Y+325,216,can?id===fleet.selected?'返回接单':'使用这辆车':editing?'停驶 · 请修复零耐久部件':'返回接单',can?chooseRide:editing?()=>{tab='维修';preview=false}:()=>garage=false,can?gold:plum,can?ink:white,12,27)
 }
@@ -1600,7 +1776,7 @@ function receipt(){
  label(sign(round(pct*b.total)),X-47,Y+209,17,b.total<0?peach:gold)
  label('余额',X+13,Y+209,10,pale);coin(X+64,Y+209,book.wallet)
  label('空翻 '+b.flips+' 圈   ·   极速 '+b.peak+'   ·   '+(b.fail?'特技分 ':'特技 ')+b.pay+(b.fail?'':' 币'),X,Y+242,10,white)
- let msg=details?vehicles[b.ride][0]+' · 维修另计':b.ride!==4&&!roadworthy(b.ride)?'车辆停驶 · 请维修或换车':b.unlocks.length?'解锁 '+b.unlocks.join(' · '):b.fail?b.goal:b.newPB||b.goal
+ let msg=details?(vehicles[b.ride]?.[0]||'已退役车辆')+' · 维修另计':!vehicles[b.ride]?'此车已退役':b.ride!==4&&!roadworthy(b.ride)?'车辆停驶 · 请维修或换车':b.unlocks.length?'解锁 '+b.unlocks.join(' · '):b.fail?b.goal:b.newPB||b.goal
  label(msg,X,Y+261,min(10,211/msg.length),accent)
  button(X-54,Y+284,106,details?'工资明细':'磨损 −'+b.wear.reduce((a,b)=>a+b,0)+'  ›',()=>{details=!details;skipped=true},plum,white,10,23)
  button(X+54,Y+284,106,'维修 / 改装',()=>{if(history)history=false;else nextOrder();openGarage()},ocean,mint,10,23)
@@ -1620,7 +1796,7 @@ function overlays(){
  }
  if(dirty&&!stale)button(W/2,14,208,'存档失败 · 点此重试',save,'#a02e48',white,10,22)
  if(performance.now()<toastAt&&!modal){
-  let yy=garage?(H-350)/2+119:H/2
+  let yy=garage?(H-350)/2+119:toast.startsWith('旧车')?54:H/2
   rect(W/2-112,yy-11,224,22,ink);label(toast,W/2,yy,10,gold)
  }
 }
