@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.4</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.5</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -218,7 +218,7 @@ function launchStep(dt){
  launchTime=launchDuration
  startedFull=launchPower>=1
  if(!book.active){
-  book.active={id:book.serial+1,job,route:routeId,ride};save()
+  book.active={id:book.serial+1,job,route:routeId,profile:courseProfile,ride};save()
  }
  mode="run";syncFingersIfHeld()
  // The delivery clock starts when the wheels move.
@@ -523,12 +523,13 @@ function settle(win){
  book.active=null;book.last=book.offer.kind
  autoRide();deal();save()
 }
+const courseProfile=2
 const terrain=new Float32Array(end+1000)
 function segment(start,stop,fn){
  for(let i=start;i<=stop;i++)terrain[i]=fn((i-start)/(stop-start))
 }
 function roll(start,stop,low,high){segment(start,stop,u=>low+(high-low)*(.5-.5*cos(PI*u)))}
-function course(seed){
+function course(seed,profile=courseProfile){
  routeId=seed
  let state=seed
  const rng=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296)
@@ -583,20 +584,39 @@ function course(seed){
  // placement of the existing fan and spring for a given route.
  const ridge=between(46,64),basin=between(38,57),peak=between(77,99)
  const rollers=between(30,44),summit=between(82,106)
- spline([[1660,0],[1810,ridge],[1970,-23],[2125,42],[2280,0],[2330,0]])
- spline([[4370,0],[4490,28],[4660,-basin],[4860,73],[5050,0],[5100,0]])
- spline([[6380,0],[6520,-26],[6730,peak],[6865,18],[6970,49],[7120,0]])
- spline([[8050,0],[8170,rollers],[8290,-17],[8410,rollers+16],[8545,-26],[8700,63],[8890,0]])
- spline([[9540,0],[9680,46],[9850,-41],[10070,summit],[10230,4],[10320,30],[10460,0]])
- bowls.push(1970,4660,6520,6865,8290,8545,9850,10230)
  let spots=[between(2825,2890),between(5260,5350),between(11260,11340)]
  let spring=between(0,2)
  springs=[spots[spring]]
  fans=spots.filter(z=>z!==springs[0])
  lips=[...spots,...launchPads,2630]
+ // Keep in-progress deliveries on the geometry they started with.
+ if(profile===1){
+  spline([[1660,0],[1810,ridge],[1970,-23],[2125,42],[2280,0],[2330,0]])
+  spline([[4370,0],[4490,28],[4660,-basin],[4860,73],[5050,0],[5100,0]])
+  spline([[6380,0],[6520,-26],[6730,peak],[6865,18],[6970,49],[7120,0]])
+  spline([[8050,0],[8170,rollers],[8290,-17],[8410,rollers+16],[8545,-26],[8700,63],[8890,0]])
+  spline([[9540,0],[9680,46],[9850,-41],[10070,summit],[10230,4],[10320,30],[10460,0]])
+  bowls.push(1970,4660,6520,6865,8290,8545,9850,10230)
+  return
+ }
+ // A falling double crest, then a deeper trough with a short counter-slope.
+ const first=between(1910,1950), second=between(2140,2180)
+ spline([[1660,0],[1790,ridge],[first,-29],[2050,54],[second,-19],[2260,22],[2330,0]])
+ const valley=between(4615,4650),exit=between(4850,4900)
+ spline([[4370,0],[4485,43],[valley,-basin-10],[4770,61],[exit,-16],[5000,35],[5100,0]])
+ // Offset the second summit, varying the landing slope after the long jump.
+ const saddle=between(6790,6830),crown=between(6920,6950)
+ spline([[6380,0],[6510,-36],[6690,peak],[saddle,9],[crown,68],[7040,-12],[7120,0]])
+ // Uneven rollers and a late dip. Every painted pump marker follows its valley.
+ const low=between(8280,8310),low2=between(8510,8550)
+ spline([[8050,0],[8160,rollers+7],[low,-25],[8400,rollers+21],[low2,-32],[8660,65],[8790,-8],[8890,0]])
+ const cut=between(9800,9840),stepDown=between(10170,10200)
+ spline([[9540,0],[9660,54],[cut,-53],[10020,summit],[stepDown,-9],[10310,45],[10460,0]])
+ bowls.push(first,second,valley,exit,6510,saddle,7040,low,low2,8790,cut,stepDown)
 }
 function loadOrder(){
- course(book.active?.route??book.offer.route)
+ if(book.active)course(book.active.route,book.active.profile??1)
+ else course(book.offer.route)
  reset()
 }
 function conditions(z){return weatherPlan[min(5,max(0,floor(z/2100)))]}
@@ -1173,7 +1193,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.4',W-left-74,left+12,8,white,1)
+ label('V19.5',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
