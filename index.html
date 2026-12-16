@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.1</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.2</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -431,9 +431,15 @@ function nextFood(){
  }
  return book.bag.shift()
 }
+// Draw once per dispatch, excluding the previous route without a retry loop.
+function drawRoute(){
+ const last=book.lastBill?.route
+ const seed=1000+floor(Math.random()*(last?8999:9000))
+ return last&&seed>=last?seed+1:seed
+}
 function deal(){
  let kind=nextFood(),roll=Math.random(),delta=book.serial?(roll<.25?-10:roll<.75?0:10):0
- book.offer={kind,name:foods[kind],price:pricesFood[kind]+delta,delta,seconds:55,fee:120,minQ:0,risk:false}
+ book.offer={route:drawRoute(),kind,name:foods[kind],price:pricesFood[kind]+delta,delta,seconds:55,fee:120,minQ:0,risk:false}
  book.special=null;book.risky=false
  if(book.normal>=5&&Math.random()<.25){
   let n=Math.random(),[k,name,price,fee,seconds,minQ]=specials[n<.5?0:n<.8?1:n<.95?2:3]
@@ -442,6 +448,7 @@ function deal(){
 }
 autoRide()
 if(!book.offer){deal();save()}
+else if(!book.offer.route){book.offer.route=book.active?.route??drawRoute();save()}
 let job,kind,ride,tune,health,pen,protection,trip,bill,receiptAt=0
 function selectJob(){
  job=book.active?.job||(book.risky&&book.special)||book.offer
@@ -588,9 +595,9 @@ function course(seed){
  fans=spots.filter(z=>z!==springs[0])
  lips=[...spots,...launchPads,2630]
 }
-function shuffleRoute(){
- let seed=1000+floor(Math.random()*9000)
- course(seed===routeId?1000+(seed-999)%9000:seed);reset()
+function loadOrder(){
+ course(book.active?.route??book.offer.route)
+ reset()
 }
 function conditions(z){return weatherPlan[min(5,max(0,floor(z/2100)))]}
 function windDrag(z){
@@ -604,7 +611,7 @@ function lift(z,q,speed){
  }
  return 0
 }
-if(book.active){course(book.active.route);reset()}else shuffleRoute()
+loadOrder()
 function height(z){
  let i=floor(z),frac=z-i
  if(i<0||i>=terrain.length-1)return 0
@@ -1137,12 +1144,12 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.1',W-left-74,left+12,8,white,1)
+ label('V19.2',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
  label(active?'恢复订单':job.risk?'挑战单':job.delta===10?'忙时单':job.delta===-10?'顺路单':'日常单',X-w/2+12,Y-28,10,col,0,'left')
- label('#'+routeId+'  /  '+(ride===4?'应急车':vehicles[ride][0]),X+w/2-9,Y-28,9,pale,0,'right')
+ label('随机地图 #'+routeId+'  /  '+(ride===4?'应急车':vehicles[ride][0]),X+w/2-9,Y-28,9,pale,0,'right')
  label(job.name,X-w/2+12,Y-7,16,white,0,'left');coin(X+w/2-47,Y-7,job.price,'left')
  label(jobRule(job),X-w/2+12,Y+14,10,col,0,'left')
  label(job.risk?eligible(job)?'失败赔 '+job.fee+'  ·  余额将为 '+(book.wallet-job.fee):ride===4?'应急车仅接日常单':'失败赔 '+job.fee+' · 需余额 ≥ '+max(0,job.fee-300):hints[kind],X-w/2+12,Y+31,10,white,0,'left')
@@ -1153,10 +1160,7 @@ function home(mid,B){
  }
  let y=B-40
  if(active)button(mid,y,200,'放弃已接订单',abandon,plum,peach)
- else{
-  button(mid-54,y,104,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 '+min(...health)+'%',openGarage,ocean,mint,10)
-  button(mid+54,y,104,'换图  #'+routeId,shuffleRoute,plum,white)
- }
+ else button(mid,y,162,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 · 耐久 '+min(...health)+'%',openGarage,ocean,mint,11)
  button(mid,B,162,active?'按住重新起步':'»  按住蓄力',null,gold,ink,17,33)
  button(mid-54,B+33,104,dual?'双指 ⇄':'单指 ⇄',toggleScheme,plum,white,10,22)
  button(mid+54,B+33,104,paceScale===1?'原速 1×':'控车 0.85×',togglePace,ocean,mint,10,22)
@@ -1272,9 +1276,9 @@ function showroom(){
  }
  button(X,Y+325,216,can?id===fleet.selected?'返回接单':'使用这辆车':editing?'停驶 · 请修复零耐久部件':'返回接单',can?chooseRide:editing?()=>{tab='维修';preview=false}:()=>garage=false,can?gold:plum,can?ink:white,12,27)
 }
-function nextOrder(same=false){
+function nextOrder(){
  history=false;details=false;skipped=false;lowOK=false
- if(same)reset();else shuffleRoute()
+ loadOrder()
 }
 function receipt(){
  buttons=[]
@@ -1307,12 +1311,9 @@ function receipt(){
  let msg=b.ride!==4&&!roadworthy(b.ride)?'车辆停驶 · 请维修或换车':b.unlocks.length?'解锁 '+b.unlocks.join(' · '):b.fail?b.goal:b.newPB||b.quote
  label(msg,X,Y+261,min(10,211/msg.length),accent)
  button(X-54,Y+284,106,details?'工资明细':'磨损 −'+b.wear.reduce((a,b)=>a+b,0)+'  ›',()=>{details=!details;skipped=true},plum,white,10,23)
- button(X+54,Y+284,106,'维修 / 改装',()=>{if(history)history=false;else nextOrder(true);openGarage()},ocean,mint,10,23)
+ button(X+54,Y+284,106,'维修 / 改装',()=>{if(history)history=false;else nextOrder();openGarage()},ocean,mint,10,23)
  if(history)button(X,Y+320,214,'返回接单',()=>history=false,gold,ink,12)
- else{
-  button(X-55,Y+320,105,'同图新单',()=>nextOrder(true),plum,white,11,28)
-  button(X+55,Y+320,105,'下一单  ›',()=>nextOrder(),gold,ink,12,28)
- }
+ else button(X,Y+320,214,'下一单  ›',nextOrder,gold,ink,12,28)
 }
 function overlays(){
  if(modal||stale){
@@ -1610,7 +1611,7 @@ function abandon(){
 }
 function press(){
  if(modal||garage||history||stale)return false
- if(mode==='done'||mode==='failed'){nextOrder(mode==='failed');return false}
+ if(mode==='done'||mode==='failed'){nextOrder();return false}
  if(mode==='pause'){pause();return false}
  if(mode==='ready'){
   if(!eligible(job)){notify(ride===4?'应急车仅接日常单':'余额不足，请切回日常单');return false}
@@ -1673,13 +1674,12 @@ onkeydown=e=>{
  }
  if(k==='KeyR'||k==='KeyN'){
   if(book.active)abandon()
-  else if(mode==='done'||mode==='failed')nextOrder(k==='KeyR')
-  else if(k==='KeyN')shuffleRoute()
-  else reset()
+  else if(mode==='done'||mode==='failed')nextOrder()
+  else if(mode==='launch')pause()
   return
  }
  if(['ready','failed','done'].includes(mode)&&k==='KeyG'){
-  if(mode!=='ready')nextOrder(true)
+  if(mode!=='ready')nextOrder()
   openGarage();return
  }
  if(k==='KeyF'||k==='ShiftLeft'){nitro();return}
