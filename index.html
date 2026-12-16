@@ -22,15 +22,13 @@ function label(str,x,y,size,col=white,border=0,align='center',font='Arial,"Noto 
 }
 let mode,t,x,v,y,vy,a,spin,lean,drag,gas,ground,wave,rate,splash,loss,drops,clock=0,mute=false,ac,keys={},pointer,startX
 let failure,startAngle,flight,air,boost,banner,accent,flash,shake
-// Loop travel is measured along the rail. The camera follows the tyre contact.
-const hoops=[{z:1150,r:81},{z:10930,r:100}]
 const springs=[2850,5318,11280]
-let lap,theta,loops,fell,rage,flips,peak,topTier,escaped,nextPearl,dialog,until,ten,quote,award,goal,newPB,launched,wasWild,attempt=0
+let coastTime,cleanCoast,rage,flips,peak,topTier,escaped,nextPearl,dialog,until,ten,quote,award,goal,newPB,launched,wasWild,attempt=0
 let best={},unlocked=false
 try{best=JSON.parse(localStorage.getItem('tea-rush-8'))||{}}catch{}
 function restart8(){
- lap=null;theta=loops=rage=flips=peak=topTier=nextPearl=until=0
- escaped=[];ten=wasWild=fell=false;launched=-1;dialog='';attempt++
+ coastTime=rage=flips=peak=topTier=nextPearl=until=0
+ escaped=[];ten=wasWild=cleanCoast=false;launched=-1;dialog='';attempt++
 }
 const lines={
  spill:['哥，这是奶茶还是奶盖？','杯子挺满的，满是空气。','我点的少冰，没说少茶啊。','吸管够长吗？我有点担心。','你这一路在给柏油路浇水？'],
@@ -42,7 +40,7 @@ const lines={
  spring:['弹这么高，顺便送到八楼吧。','你走空运，运费还是两块吧？'],
  water:['我点的是少冰，不是加海水。','导航说过桥，没说游过去。','鱼给了五星，我没收到。'],
  crash:['车轮朝天也能配送？','这一跤，外卖箱先签收了。','下次试试让轮子先落地。'],
- slow:['转一半就下班了？','这圈先欠着，油门别松。']
+ gravel:['你这是在给奶茶做按摩？','谢谢，珍珠已经震成粉了。']
 }
 function pick(k){let list=lines[k];return list[(attempt+floor(x/91))%list.length]}
 function say(k,urgent=false){
@@ -70,11 +68,11 @@ function updateOrder(dt){
 function result(){
  let win=mode==='done',late=t>limit,spilled=round(loss*100)
  if(!win){
-  award=failure==='落水'?'海底配送员':failure==='失速'?'半圈体验官':'倒立骑手'
-  quote=pick(failure==='落水'?'water':failure==='失速'?'slow':'crash')
-  goal=failure==='失速'?'回环前蓄速，进环按住油门':failure==='落水'?'上板后向左滑，离板后回正':'落地前松手，让车轮先着地'
+  award=failure==='落水'?'海底配送员':'倒立骑手'
+  quote=pick(failure==='落水'?'water':'crash')
+  goal=failure==='落水'?'上板后向左滑，离板后回正':'落地前松手，让车轮先着地'
  }else{
-  award=pearls.length===1?'独珠幸存者':spilled>=90?'空杯速递':!late&&spilled<20?'金牌骑手':flips>=7?'杂技大师':late?'奶茶都凉了':wasWild?'暴走骑手':t<limit-15?'极速车神':'准点骑手'
+  award=cleanCoast&&!late&&spilled<50&&spilled>=20?'收油大师':pearls.length===1?'独珠幸存者':spilled>=90?'空杯速递':!late&&spilled<20?'金牌骑手':flips>=7?'杂技大师':late?'奶茶都凉了':wasWild?'暴走骑手':t<limit-15?'极速车神':'准点骑手'
   quote=pearls.length===1?['这颗珍珠我得供起来。','就一颗？我还得切开分着吃。','这颗珍珠是全村的希望。'][attempt%3]:spilled>=50?pick('spill'):late?'这杯是昨天点的吗？':spilled<10?'满杯到手，这回真给五星。':'好险，吸管还够得着。'
   goal=late?'下局挑战 · 提前 '+Math.ceil(t-limit)+' 秒送到':spilled>10?'下局挑战 · 少洒 '+min(10,spilled)+'%':!wasWild?'下局挑战 · 触发一次暴走':'下局挑战 · 再快 1 秒'
  }
@@ -88,28 +86,7 @@ function result(){
  best.peak=max(peak,best.peak||0);best.flips=max(flips,best.flips||0)
  try{localStorage.setItem('tea-rush-8',JSON.stringify(best))}catch{}
 }
-function loopRide(dt,throttle){
- let {r:R,z}=lap
- if(fell){
-  vy-=260*dt;y+=vy*dt;a+=spin*dt
-  if(y<=42)fail('失速')
-  return
- }
- let acc=(throttle?155-.39*v:-(78+v*.32)*.45)-112*sin(theta)
- v=clamp(v+acc*dt,0,cap())
- theta+=v*dt/R
- x=z+R*sin(theta);y=R*(1-cos(theta));a=theta;spin=v/R
- if(v*v/R+112*cos(theta)<0||(v<8&&theta>.3)){
-  fell=true;vy=v*cos(theta-PI/2);spin=3.4;return
- }
- if(theta>=2*PI){
-  x=z+.1;y=a=vy=spin=0;lap=null;loops++;trick('大回环',2,46)
-  feedback('回环成功  ×'+tier,fireColor(),2)
- }
- juice(dt);teaStep(dt,acc)
-}
-
-const end=12400,limit=69
+const end=12400,limit=55
 let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,saveAt,fast,freeLift,liftV,pearls,rumble
 let tier,hold,bonus,bonusTime,moveName,lastWheel
 const launchDuration=3,topSpeed=240/.36,coastAir=39*.45
@@ -198,12 +175,12 @@ function pump(dt,hill,board){
 function juice(dt){
  kick*=exp(-4*dt);rumble*=exp(-5*dt)
  let speed=clamp((v-45)/230,0,1)
- let aim=lap?.86:1.12-.21*speed-.12*clamp((v-235)/170,0,1)-.08*kick-(boost?.035:0)
+ let aim=1.12-.21*speed-.12*clamp((v-235)/170,0,1)-.08*kick-(boost?.035:0)
  if(rage)aim-=.11
  cam+=(aim-cam)*(1-exp(-dt*(kick>.5?12:4)))
  if(v>235&&!fast){fast=true;if(flash<.12)feedback('极速突破！',gold,1)}
  if(v<195)fast=false
- if(!lap&&ground&&lean<-.76&&v>75){
+ if(ground&&lean<-.76&&v>75){
   wheel+=dt
   if(wheel>=.48&&wheel-dt<.48&&x-lastWheel>300){lastWheel=x;trick('独轮',1,21);feedback('独轮狂飙！',gold,1);tone(740)}
  }else wheel=0
@@ -212,15 +189,15 @@ function juice(dt){
  while(trail.length&&t-trail[trail.length-1].t>.16)trail.pop()
  if(loss>.70&&!warning){say('哥，这是奶茶还是奶盖？',true);warning=1;tone(170,.24)}
 }
-function invertedTea(){return ground&&!lap?0:max(0,-cos(a))*min(1,abs(spin)/5+.35)}
+function invertedTea(){return ground?0:max(0,-cos(a))*min(1,abs(spin)/5+.35)}
 function floatTea(dt,acc){
  let upside=max(0,-cos(a))
- let aim=ground&&!lap?0:min(10+upside*(4+loss*40),air*38+upside*55)
+ let aim=ground?0:min(10+upside*(4+loss*40),air*38+upside*55)
  liftV+=((aim-freeLift)*160-liftV*18)*dt
  freeLift=clamp(freeLift+liftV*dt,0,48)
  for(let [i,b] of pearls.entries()){
   b.du+=(-acc*.44-wave*92+(i%5*6-12-b.u)*6-b.du*4)*dt
-  b.dz+=((ground&&!lap?230:-55-upside*180)+sin(i+clock*3)*18-b.dz*2.8)*dt
+  b.dz+=((ground?230:-55-upside*180)+sin(i+clock*3)*18-b.dz*2.8)*dt
   b.u+=b.du*dt;b.z+=b.dz*dt
   for(let j=0;j<i;j++){
    let o=pearls[j],dx=b.u-o.u,dz=b.z-o.z,d=Math.hypot(dx,dz)||.01
@@ -253,8 +230,8 @@ function motor(){
 
 function reset(){airScale=1;launchTime=launchPower=0;startedFull=false;resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
 function tone(freq,len=.09){if(mute||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=freq;g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+len);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+len)}
-const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'弹簧码头'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'跨海终跳'],[10700,'月光回环'],[11200,'弹射直道']]
-const jumps=[[1990,139,62,112,34,-.3],[4690,160,77,195,43,-.32],[6720,140,60,213,40,-.4],[8430,135,64,238,48,-.4],[9980,150,70,272,51,-.45]]
+const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'弹簧码头'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'跨海大桥'],[5100,'霓虹波浪道'],[5750,'月湾跳台'],[6420,'断港飞桥'],[7100,'急降弯道'],[7600,'屋顶飞跃'],[8100,'灯塔大桥'],[8770,'连环深谷'],[9620,'跨海终跳'],[10700,'碎石急降'],[11200,'弹射直道']]
+const jumps=[[1990,139,62,112,34,-.3],[4690,160,77,195,43,-.32],[6720,140,60,225,40,-.4],[8430,135,64,254,48,-.4],[9980,150,70,292,51,-.45]]
 const bumps=[[3010,105,14],[7430,128,23],[9140,124,20]]
 // Sample a continuous height profile once. Only the channels have no floor.
 const terrain=new Float32Array(end+1000)
@@ -265,7 +242,7 @@ function roll(start,stop,low,high){segment(start,stop,u=>low+(high-low)*(.5-.5*c
 for(let [b,w,d] of [[88,184,32],[272,152,23],[424,205,48],...bumps]){
  segment(b,b+w,u=>d*sin(PI*u)**2)
 }
-roll(632,780,0,54);roll(780,989,54,-61);roll(989,1150,-61,0)
+roll(632,780,0,54);roll(780,948,54,-52);roll(948,1065,-52,28);roll(1065,1150,28,0)
 segment(1150,1290,u=>77*u*u)
 roll(1290,1390,77,-24);roll(1390,1580,-24,23);roll(1580,1760,23,0)
 roll(2320,2530,0,102);segment(2530,2630,()=>102)
@@ -283,7 +260,9 @@ roll(7120,7230,0,73);roll(7230,7410,73,0)
 segment(7570,7730,u=>91*u*u);roll(7730,7850,91,-46);roll(7850,8050,-46,0)
 roll(8860,8980,0,54);roll(8980,9140,54,0)
 roll(9264,9390,0,-57);roll(9390,9540,-57,0)
-roll(10440,10560,0,16);roll(10560,10680,16,0)
+roll(10460,10610,0,65);roll(10610,10830,65,-32)
+segment(10830,10980,u=>-32+3*sin(PI*6*u)**2)
+roll(10980,11145,-32,0)
 roll(11820,12000,0,47);roll(12000,12200,47,0)
 for(let [b,l,h,g,d,k] of jumps){
  segment(b-l,b,u=>h*u**1.65)
@@ -369,7 +348,8 @@ function step(dt){
  lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16*(ground?1:airScale)
  updateBoards(dt)
  let board=boardAt(x),hill=slope(x),throttle=gas||keys.Space
- if(lap){loopRide(dt,throttle);return}
+
+ coastTime=throttle?0:coastTime+dt
  let extra=pump(dt,hill,board)
  let acc=ground?((throttle?201.6+16*tier-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
  if(boost&&throttle&&ground)acc+=72
@@ -379,12 +359,8 @@ function step(dt){
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
- let ring=hoops[loops]
- if(ground&&ring&&x>=ring.z){
-  lap=ring;theta=0;trail=[];x=ring.z;loopRide(dt,throttle);return
- }
  let ramp=lips.find(b=>ox<=b&&x>b)
- let crest=((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-550&&vy-v*Math.tan(target)>3.1
+ let crest=(x<10440||x>11150)&&((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-550&&vy-v*Math.tan(target)>3.1
  if(ground&&(ramp||crest)){
   airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
   if(!ramp)vy=min(vy,56)
@@ -426,6 +402,14 @@ function step(dt){
  }
  if(ground){
   flight=null;air=0;y=h;vy=v*Math.tan(target);a=target-lean*(pressing?.13:.56)+acc*.00045;spin=0
+  if(ox<10980&&x>=10980){
+   cleanCoast=coastTime>=.24
+   if(cleanCoast){
+    trick('收油',1,32);feedback('平稳通过！',mint,1)
+   }else{
+    breakChain();v*=.66;splash+=.79;feedback('碎石颠簸 · 提前松手','#ff9677',4);say('gravel');tone(90,.18)
+   }
+  }
   for(let [b,l] of bumps)if(ox<b+l*.5&&x>=b+l*.5&&v>158){
    splash+=.94;say("slam");breakChain();v*=.52;feedback('颠簸！提前收油','#ff9677',4);tone(110)
   }
@@ -592,7 +576,7 @@ function intro(){
  }
  for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
  c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('弹 射 起 步',0,39,13,white)
+ label('险 坡 冲 刺',0,39,13,white)
  c.restore()
 }
 const mint='#72ffe0'
@@ -641,20 +625,16 @@ function drawBoard(f,left,base){
  p.restore()
 }
 function rides(left,base){
- for(let f of hoops){
-  let X=f.z-left,Y=base-f.r
-  if(X< -f.r-25||X>W+f.r+25)continue
-  p.save();p.translate(round(X),round(Y))
-  for(let [offset,width,color] of [[6,18,ink],[6,13,'#66507b'],[1,2,mint],[11,3,'#ff6071']]){
-   p.beginPath();p.arc(0,0,f.r+offset,0,PI*2);p.strokeStyle=color;p.lineWidth=width;p.stroke()
+ if(left<10980&&left+W>10830){
+  for(let z=10830;z<10980;z++){
+   let X=z-left,Y=base-height(z)
+   r(X,Y,1,17,'#493952');r(X,Y+1,1,3,z%16<8?gold:ink)
+   r(X,Y+7+floor(rand(z)*6),2,2,z%3?'#bc97a3':'#fff3ce')
   }
-  for(let j=0;j<48;j++){
-   p.rotate(-PI/24)
-   if(j%4==0){
-    for(let k=0;k<2;k++){line(k*6-6,f.r+2,k*6-2,f.r+6,gold,2);line(k*6-6,f.r+10,k*6-2,f.r+6,gold,2)}
-   }else r(-3,f.r+5,6,2,(j+floor(14*clock))%6==0?gold:white)
+  for(let z of [10830,10978]){
+   let X=z-left;r(X,base+6,3,26,ink);panel(X-6,base+3,15,15,coastTime>=.24?mint:red)
+   r(X,base+6,3,6,ink);r(X,base+13,3,2,ink)
   }
-  p.restore()
  }
  for(let z of springs){
   let X=z-left,Y=base-height(z)
@@ -710,7 +690,7 @@ function receipt(){
  c.fillStyle=ink;c.fillRect(cx-w/2,cy-150,w,302)
  c.fillStyle='#4b315e';c.fillRect(cx-w/2+3,cy-147,w-6,296)
  c.fillStyle=ink;c.fillRect(cx-w/2+6,cy-144,w-12,290)
- label((done?'配送完成':failure+'失败')+'   /   '+(unlocked?'新称号 ':'称号 ')+best.titles.length+' ⁄ 11',cx,cy-127,11,col)
+ label((done?'配送完成':failure+'失败')+'   /   '+(unlocked?'新称号 ':'称号 ')+best.titles.filter(title=>title!=='半圈体验官').length+' ⁄ 11',cx,cy-127,11,col)
  label(award,cx,cy-101,22,gold,1)
  label(quote,cx,cy-76,10,white)
  for(let i of [-1,1]){
@@ -773,9 +753,9 @@ function guidance(bx,base){
  let brake=bumps.some(([b,l])=>x>b+l/2-205&&x<b+l/2)
  if(brake&&ground&&t>=until)label(v>155?'！松手减速':'保持滑行',mid,H-75,12,v>155?gold:mint,2)
  let board=boardAt(x)
- if(lap){label(fell?'失速！':'回环 '+floor(theta*180/PI)+'°  按住！',mid,top,14,gold,2)}
- else if(ground&&hoops.some(f=>f.z>x&&f.z-x<225))label('回环 · 按住加速',mid,top,14,mint,2)
- else if(ground&&springs.some(z=>z>x&&z-x<210))label('弹簧板 · 准备空翻',mid,top,14,mint,2)
+ if(x>10550&&x<10980){
+  label(coastTime>=.24?'保持滑行':'松手 · 滑过碎石带',mid,top,14,coastTime>=.24?mint:gold,2)
+ }else if(ground&&springs.some(z=>z>x&&z-x<210))label('弹簧板 · 准备空翻',mid,top,14,mint,2)
  else if(ground&&x>5000&&x<5250){label('后半程 · 霓虹海岸',mid,top,15,mint,2)}else if(ground&&!board&&pumpGrace){label(banner,mid,top,17,fireColor(),2)}else if(ground&&!board&&(pressing||charge>.15)){
   label(pressing&&slope(x+32)<-.08?'压坡蓄力  ››':'回中释放！',mid,top,15,mint,2)
  }else if(board&&ground){
@@ -864,14 +844,7 @@ function render(){
  W=Math.ceil(width/zoom);H=Math.ceil(tall/zoom)
 
  let bx=round(W*((mobile?.30:.325)-.075*clamp(v/250,0,1))),base=round(H*(mobile?.68:.71)+y*.51+shake*sin(113*t))
- for(let ring of hoops){
-  let focus=ring===lap?1:clamp(1-abs(x-ring.z)/230,0,1)
-  if(focus>0){
-   bx=round(bx+(W*.49+x-ring.z-bx)*focus)
-   base=round(base+(H*.76-base)*focus)
-  }
- }
- sky(round(H*.7+(lap?0:y*.14)))
+ sky(round(H*.7+(y*.14)))
  let night=clamp((x-4740)/980,0,1)
  if(night){
   p.save();p.globalAlpha=night
@@ -888,15 +861,15 @@ function render(){
  }
  scenery(base,bx)
  trackFX(base,bx)
- if(!lap&&height(x)>-200)oval(bx,base-height(x)+1,24,2,'#28193488')
- for(let i=0;i<6&&v>30&&ground&&!lap;i++){let j=(clock*4+i/6)%1;oval(bx-24-j*30,base-y-3-j*8,round(3-j*3),round(2-j*2),'#ffce9a')}
+ if(height(x)>-200)oval(bx,base-height(x)+1,24,2,'#28193488')
+ for(let i=0;i<6&&v>30&&ground;i++){let j=(clock*4+i/6)%1;oval(bx-24-j*30,base-y-3-j*8,round(3-j*3),round(2-j*2),'#ffce9a')}
  for(let q of trail){
   p.save();p.globalAlpha=.24*(1-(t-q.t)/.16)
   p.translate(bx+q.x-x,base-q.y-25);p.rotate(-q.a);bike(0,25,0);p.restore()
  }
  p.save()
  if(!ground){p.translate(bx,base-y-25);p.rotate(-a);p.translate(-bx,-base+y+25)}
- else if(!lap)p.translate(0,-13*abs(sin(a-slope(x))))
+ else p.translate(0,-13*abs(sin(a-slope(x))))
  if(mode==='launch'){
   let u=launchPower
   for(let i=0;i<14;i++){
