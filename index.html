@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.2</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.3</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -1144,7 +1144,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.2',W-left-74,left+12,8,white,1)
+ label('V19.3',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
@@ -1162,8 +1162,7 @@ function home(mid,B){
  if(active)button(mid,y,200,'放弃已接订单',abandon,plum,peach)
  else button(mid,y,162,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 · 耐久 '+min(...health)+'%',openGarage,ocean,mint,11)
  button(mid,B,162,active?'按住重新起步':'»  按住蓄力',null,gold,ink,17,33)
- button(mid-54,B+33,104,dual?'双指 ⇄':'单指 ⇄',toggleScheme,plum,white,10,22)
- button(mid+54,B+33,104,paceScale===1?'原速 1×':'控车 0.85×',togglePace,ocean,mint,10,22)
+ schemeButton(B+33)
  if(garage)showroom()
  if(history)receipt()
 }
@@ -1337,10 +1336,6 @@ function menuTap(X,Y){
  if(b){buttons=[];b.action();render();return true}
  if(garage||modal||stale)return true
  if(history||mode==='done'||mode==='failed'){skipped=true;return true}
- if(mode==='pause'&&abs(Y-schemeY())<16&&abs(X-W/2)<75){
-  if(X<W/2-10)toggleScheme();else togglePace()
-  return true
- }
  return false
 }
 function trackFX(base,bx){
@@ -1512,24 +1507,9 @@ function weatherHUD(){
  let msg=['晴朗','逆风','阵雨','顺风','雷雨'][weather]
  label(msg,mobile?W/2:W-107,mobile?55:118,10,weather===4?gold:mint,1.4)
 }
-function chip(X,Y,w,str,col=ink,fg=white,size=11){
- c.fillStyle=ink;c.fillRect(X-w/2,Y-13,w,28)
- c.fillStyle=col;c.fillRect(X-w/2+2,Y-11,w-4,22)
- label(str,X,Y,size,fg)
-}
-let paceScale=.85
-try{if(localStorage.getItem('tea-pace')==='1')paceScale=1}catch{}
-function togglePace(){
- paceScale=paceScale===1?.85:1
- try{localStorage.setItem('tea-pace',String(paceScale))}catch{}
- tone(paceScale===1?880:660)
-}
-function settingsX(){return W/2-(mobile&&mode==='ready'?18:0)}
-function schemeY(){return mode==='pause'?H/2+23:mobile?87:23}
-function schemeButton(){
- const X=settingsX(),Y=schemeY()
- chip(X-43,Y,60,dual?'双指 ⇄':'单指 ⇄','#533766',white,11)
- chip(X+32,Y,82,paceScale===1?'原速 1×':'控车 0.85×','#264955',mint,11)
+const paceScale=.85
+function schemeButton(Y){
+ button(W/2,Y,104,dual?'双指 ⇄':'单指 ⇄',toggleScheme,plum,white,10,22)
 }
 function render(){
  buttons=[];
@@ -1598,7 +1578,7 @@ function render(){
  label('已暂停',mid,H/2-57,27,gold,3)
  label(dual?'左手控倾角 · 右手油门刹车':'左右滑动倾斜 · 点按刹车减速',mid,H/2-22,12,white)
  label(mobile?'空中给油抬头 · 收油回正':'空格油门  A / D 倾斜  S 刹车  F 氮气',mid,H/2-4,10,white)
- schemeButton()
+ schemeButton(H/2+23)
  label('点击继续',mid,H/2+57,16,gold,2)
  label(book.active?'放弃订单':'回到首页',mid,H/2+98,12,white,1)
  }else receipt()
@@ -1683,7 +1663,6 @@ onkeydown=e=>{
   openGarage();return
  }
  if(k==='KeyF'||k==='ShiftLeft'){nitro();return}
- if(k==='KeyV'&&(mode==='ready'||mode==='pause')){togglePace();return}
  if(k==='KeyC'&&(mode==='ready'||mode==='pause')){toggleScheme();return}
  if(k==='Escape'||k==='KeyP')pause()
  else if(k!=='Space'||press())keys[k]=true
