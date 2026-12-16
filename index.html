@@ -2708,5 +2708,32 @@ function frame(now){
  motor();advanceFrame(min(.08,(now-last)/1000));last=now
  render();requestAnimationFrame(frame)
 }
+// A gift link credits only the save that opens it. The claim and balance
+// share one revision, so a reload or a second tab cannot add it twice.
+async function claimRideGift(){
+ const token=location.hash.slice(1)
+ if(!/^ride-[a-f0-9]{32}$/.test(token))return
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
+ const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+ if(digest!=='4432115ebc2f374c570fa1c7fe2a2dd91b295fe3bcea4f7377d294f449a7cdf8')return
+ if(book.rideGift201){
+  toast='已领取过 100,000 金币';toastAt=performance.now()+2200
+  return
+ }
+ if(stale)return
+ book.wallet+=100000
+ book.rideGift201=true
+ const previous=fleet.selected
+ autoRide()
+ if(!save()){
+  book.wallet-=100000;delete book.rideGift201;fleet.selected=previous
+  notify('金币未到账，请重新打开领取链接')
+  return
+ }
+ if(previous!==fleet.selected&&mode==='ready')selectJob()
+ toast='已到账  +100,000 金币';toastAt=performance.now()+3600
+}
+claimRideGift().catch(()=>notify('请用系统浏览器打开领取链接'))
+
 requestAnimationFrame(frame)
 </script></html>
