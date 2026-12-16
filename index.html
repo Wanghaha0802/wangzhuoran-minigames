@@ -1,7 +1,7 @@
 <!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
-</style><canvas aria-label="这单不能超时，按住加速，松手滑行，左右拖动控制倾斜"></canvas>
+</style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
 <script>
 const canvas=document.querySelector('canvas'),c=canvas.getContext('2d'),layer=document.createElement('canvas'),p=layer.getContext('2d'),{sin,cos,abs,min,max,round,floor,PI,exp}=Math
 const ink='#30203e',white='#fff6df',gold='#ffca38',red='#ef4945',clamp=(v,a,b)=>max(a,min(v,b)),rand=n=>abs(sin(n*78.233)*43758.5453)%1
@@ -70,7 +70,7 @@ function result(){
  if(!win){
   award=failure==='落水'?'海底配送员':'倒立骑手'
   quote=pick(failure==='落水'?'water':'crash')
-  goal=failure==='落水'?'上板后向左滑，离板后回正':'落地前松手，让车轮先着地'
+  goal=failure==='落水'?'上板时后倾，离板后回正':'落地前松开方向，让车轮先着地'
  }else{
   award=cleanCoast&&!late&&spilled<50&&spilled>=20?'收油大师':pearls.length===1?'独珠幸存者':spilled>=90?'空杯速递':!late&&spilled<20?'金牌骑手':flips>=7?'杂技大师':late?'奶茶都凉了':wasWild?'暴走骑手':t<limit-15?'极速车神':'准点骑手'
   quote=pearls.length===1?['这颗珍珠我得供起来。','就一颗？我还得切开分着吃。','这颗珍珠是全村的希望。'][attempt%3]:spilled>=50?pick('spill'):late?'这杯是昨天点的吗？':spilled<10?'满杯到手，这回真给五星。':'好险，吸管还够得着。'
@@ -88,10 +88,78 @@ function result(){
  try{localStorage.setItem('tea-rush-8',JSON.stringify(best))}catch{}
 }
 const end=12400,limit=55
-let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,saveAt,fast,freeLift,liftV,pearls,rumble
+let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,fast,freeLift,liftV,pearls,rumble
 let tier,hold,bonus,bonusTime,moveName,lastWheel
 const launchDuration=3,topSpeed=240/.36,coastAir=39*.45
 let launchPower=0,airScale=1,launchTime=0,startedFull=false
+let dual=true,brake=false,energy=0,rescue=0,rescueDir=0,armed=false,saved=false,turnTime=0,shock=0,rear=0,nose=0,ring=0
+const fingers=new Map()
+try{dual=localStorage.getItem('tea-dual')!=='0'}catch{}
+function toggleScheme(){
+ release();dual=!dual;tone(740)
+ try{localStorage.setItem('tea-dual',dual?'1':'0')}catch{}
+}
+function braking(){return brake||keys.ArrowDown||keys.KeyS}
+function steering(){return keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag}
+function nitro(){
+ if(mode!=='run'||energy<100||rage||braking())return
+ energy=0;rage=3;wasWild=true;kick=ring=1;boost=1;shake=4
+ v=min(topSpeed,v+115);splash+=.23;rate+=2.2
+ say('hot',true);tone(1470,.22);feedback('氮气暴走！',mint,4)
+}
+function pads(){
+ let d=mobile?min(55,(W-10)/5):min(60,(W-158)/6),Y=H-(mobile?39:44)
+ return [[d*.5+5,'后倾',mint],[d*1.5+5,'前倾',mint],[mobile?W/2:W-2.5*d-5,'氮气','#cf93ff'],[W-1.5*d-5,'刹车','#ff8473'],[W-.5*d-5,'油门',gold]]
+ .map(([X,name,col],id)=>({X,Y,name,col,id,d})).filter(b=>dual||b.id===2)
+}
+function drawPads(){
+ for(let {X,Y,name,col,id,d} of pads()){
+  let on=[steering()<0,steering()>0,rage||energy>=100,braking(),(gas||keys.Space)&&!braking()][id]
+  let size=d*.44
+  c.save();c.translate(X,Y+(on?2:0))
+  c.fillStyle='#241732cf';c.beginPath();c.arc(0,0,size,0,PI*2);c.fill()
+  c.strokeStyle=on?white:col;c.lineWidth=on?2:1.4;c.stroke()
+  if(on){c.fillStyle=col;c.fill()}
+  let fg=on?ink:white
+  label(name,0,4,11,fg)
+  label(['◀','▶',rage?rage.toFixed(1):energy===100?'GO':energy+'%','▼','▲'][id],0,-8,8,on?ink:col)
+  if(id===2&&!on){c.beginPath();c.arc(0,0,size-3,-PI/2,PI*(energy/50-.5));c.lineWidth=2;c.strokeStyle=mint;c.stroke()}
+  c.restore()
+ }
+}
+function hitPad(X,Y){
+ for(let b of pads())if(abs(X-b.X)<=b.d/2&&abs(Y-b.Y)<=b.d*.58)return b.id
+ return -1
+}
+function syncFingersIfHeld(){if(fingers.size)syncFingers()}
+function syncFingers(){
+ let held=Array.from(fingers.values())
+ gas=held.includes(4);brake=held.includes(3)
+ if(dual)drag=Number(held.includes(1))-Number(held.includes(0))
+}
+function release(){fingers.clear();gas=brake=false;drag=0;pointer=null}
+function airControl(dt,h,target){
+ const stick=steering(),dir=abs(stick)>.1?stick:0
+ let error=wrap(a-target),clearance=y-h
+ if(!rescue&&!saved&&rescueDir===0&&air>.18&&vy<0&&h>-150&&clearance>6&&clearance<max(38,-vy*.17)&&abs(error)>1.24){
+  rescue=.30;rescueDir=Math.sign(error);armed=false;tone(270)
+ }
+ if(rescue&&dir*rescueDir<.3)armed=true
+ if(rescue&&armed&&dir*rescueDir>.4){
+  saved=true;rescue=0;spin=0
+ }
+ if(saved){a-=wrap(a-target)*min(1,dt*40*airScale);spin=0;return}
+ let reverse=dir*spin>0
+ turnTime=dir&&!reverse?min(.55,turnTime+dt*airScale):0
+ let turn=dir?-dir*(6.4+turnTime*6)*(fleet.selected===2?1.12:1):0
+ if(!dir){
+  let assist=vy<0&&clearance<max(40,-vy*.23)&&h>-150
+  turn=-wrap(a-(assist?target:0))*(assist?7:3.9)
+ }
+ spin+=(turn*airScale-spin)*min(1,dt*airScale*(reverse?62:dir?22:34))
+ a+=spin*dt
+}
+
 const cap=()=>rage>0?topSpeed:310+15*tier
 function launchStep(dt){
  let old=launchTime
@@ -103,7 +171,7 @@ function launchStep(dt){
  }
  launchTime=launchDuration
  startedFull=launchPower>=1
- mode='run';drag=0
+ mode="run";syncFingersIfHeld()
  // The delivery clock starts when the wheels move.
  v=startedFull?290:80+launchPower*150
  if(startedFull){
@@ -133,12 +201,9 @@ function launchPanel(mid,B){
 
 function fireColor(){if(rage)return "hsl("+round(clock*260%360)+" 100% 73%)";return tier>=7?'#ff79c9':tier>=4?'#ffb43c':mint}
 function trick(name,points,impulse){
- let old=v,previous=tier
+ let old=v
  tier=min(8,tier+points)
- if(rage>0)rage=min(8,rage+1)
- else if(previous<8&&tier===8){
-  rage=5;wasWild=true;v=cap();say('hot',true);tone(1500,.3)
- }
+ if(!rage)energy=min(100,energy+points*14+(name.includes('空翻')?8:0))
  hold=6;moveName=name
  burst(impulse+tier*4)
  bonus=round(v*.36)-round(old*.36);bonusTime=1.05
@@ -148,28 +213,37 @@ function breakChain(){
  tier=max(0,tier-2);hold=tier?6:0
  rage=bonusTime=boost=pumpGrace=charge=0
 }
-function resetRide(){restart8();
+function resetRide(){restart8();release();energy=rescue=rescueDir=turnTime=shock=rear=nose=ring=0;saved=false
  tier=hold=bonus=bonusTime=0;lastWheel=-300
 
  pumpGrace=charge=kick=wheel=freeLift=liftV=rumble=0
- pressing=fast=false;saveAt=-1;cam=1.12;trail=[];warning=0
+ pressing=fast=false;cam=1.12;trail=[];warning=0
  pearls=Array.from({length:10},(_,i)=>({u:(i%5-2)*6,z:49-floor(i/5)*6,du:0,dz:0}))
 }
 function burst(amount){
- kick=1;shake=max(2,shake);v=min(cap(),v+amount);boost=max(boost,1.08)
+ kick=1;shake=max(2,shake);v=max(v,min(cap(),v+amount));boost=max(boost,1.08)
  tone(360+tier*46,.15);setTimeout(()=>{if(mode=='run')tone(820,.18)},65)
 }
 function pump(dt,hill,board){
  const downhill=max(0,-sin(hill))
- pressing=ground&&!board&&v>50&&downhill>.065&&lean>.23
- if(pressing)charge=min(1,charge+dt*(2.1+downhill)*lean)
+ pressing=ground&&!braking()&&!board&&v>50&&downhill>.065&&lean>.23
+ if(braking()){charge=0;return 0}
+ if(pressing)charge=min(1,charge+dt*(3+downhill)*lean)
  else if(charge>0){
-  if(!board&&ground&&hill>-.32&&hill<.74&&charge>.12&&lean<.78){
-   pumpGrace=.38
-   trick('压坡',1,25+charge*28)
-   feedback('压坡加速  ×'+tier,fireColor(),2)
+  if(ground&&!board&&v>15&&charge>.1&&steering()<.2){
+   let dist=min(...bowls.map(b=>abs(x-b)))/max(135,v)
+   if(dist<.26||abs(hill)<.23){
+    let rank=dist<.09?2:dist<.17?1:0,gain=[10,20,35][rank],grade=['GOOD','GREAT','PERFECT'][rank]
+    pumpGrace=.48
+    let before=v
+    trick(grade,rank===2?2:1,0)
+    v=min(topSpeed,before*(1+gain/100));bonus=round((v-before)*.36)
+    gain=round((v/before-1)*100)
+    if(rank===2)ring=1
+    feedback(grade+(gain?' 压坡 +'+gain+'%':' 极速压坡'),fireColor(),3)
+   }else{v*=.94;splash+=.15;feedback('提前松了！',gold,1)}
    charge=0
-  }else charge=max(0,charge-dt*(hill>.55||!ground?4:.34))
+  }else charge=max(0,charge-dt*(hill>.12||!ground?5:.42))
  }
  return pressing?lean*(60+downhill*164):0
 }
@@ -181,11 +255,16 @@ function juice(dt){
  cam+=(aim-cam)*(1-exp(-dt*(kick>.5?12:4)))
  if(v>235&&!fast){fast=true;if(flash<.12)feedback('极速突破！',gold,1)}
  if(v<195)fast=false
- if(ground&&lean<-.76&&v>75){
+ if(ground&&!braking()&&lean<-.76&&v>75){
   wheel+=dt
   if(wheel>=.48&&wheel-dt<.48&&x-lastWheel>300){lastWheel=x;trick('独轮',1,21);feedback('独轮狂飙！',gold,1);tone(740)}
  }else wheel=0
- if(!ground&&vy<0&&abs(wrap(a))>1.5&&y-height(x)<56&&height(x)>-200)saveAt=t
+ shock=max(0,shock-dt*5);ring=max(0,ring-dt*2.9);rear=max(0,rear-dt)
+ if(nose>0){
+  nose-=dt
+  if(steering()<-.3){nose=0;trick('抬头救车',1,27);feedback('抬头救车！',mint,2)}
+  else if(nose<=0){breakChain();v*=.68;splash+=.55;feedback('前轮重摔！',red,3)}
+ }
  if((boost||v>220)&&(!trail.length||t-trail[0].t>.042))trail.unshift({x,y,a,t,ground})
  while(trail.length&&t-trail[trail.length-1].t>.16)trail.pop()
  if(loss>.70&&!warning){say('哥，这是奶茶还是奶盖？',true);warning=1;tone(170,.24)}
@@ -382,6 +461,11 @@ function land(target,impact){
  if(fleet.selected===1)impact*=.7
  rumble=min(1,impact/210);splash+=rumble*.12;liftV=-140;for(let b of pearls)b.dz+=impact*.46
  let err=abs(wrap(a-target)),turns=round(a/(2*PI))
+ shock=1
+ if(saved){
+  let old=v;trick('极限救车',2,0);v=min(topSpeed,old+30/.36);bonus=round((v-old)*.36)
+  feedback('极限救车！',mint,3);say('刚才是不是看见我太奶了？',true);ring=1;return
+ }
  if(turns&&abs(a-startAngle)>PI*1.5&&err<.55){
   flips+=abs(turns);say("flip");trick(abs(turns)*360+'°空翻',2*abs(turns),78+18*abs(turns));boost=1.75
   feedback((turns>0?'后空翻':'前空翻')+' '+360*abs(turns)+'°  ×'+tier,fireColor(),3)
@@ -389,13 +473,16 @@ function land(target,impact){
  }
  a=target+wrap(a-target)
  if(err<.205){
-  if(air>.32)trick(t-saveAt<.36?'救车':air>1.85?'飞跃':'完美落地',1,34)
+  if(air>.32){trick(air>1.85?'飞跃':'完美落地',1,48);ring=1}
   else if(gas||keys.Space)burst(26)
-  feedback(t-saveAt<.36?'极限救车！':air>1.85?'超远飞跃！': '完美落地',fireColor(),2)
+  feedback(air>1.85?'超远飞跃！':'完美落地',fireColor(),2)
   tone(580+tier*35,.13);setTimeout(()=>tone(980,.18),85)
   splash+=.05;rate*=.35
- }else if(err<.37){
-  if(t-saveAt<.36)trick("救车",1,38);else v*=.91;splash+=.16;feedback(t-saveAt<.36?'极限救车！':'稳住了',gold,1);tone(330)
+ }else if(a>target&&err<.64){
+  rear=.32;wheel=.22;trick('后轮滑行',1,14);feedback('后轮滑行',mint,1);splash+=.1
+ }else if(a<target&&err>=.38&&err<.78){
+  nose=.38;feedback('前轮着地 · 快后倾',gold,2);splash+=.22
+ }else if(err<.38){v*=.91;splash+=.16;feedback('稳住了',gold,1)
  }else{
   say("slam");breakChain();v*=err>.75?.34:.61
   splash+=(fleet.selected===1?.7:1)*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
@@ -405,15 +492,16 @@ function land(target,impact){
 function step(dt){
  if(mode==='launch'){launchStep(dt);return}
  if(mode!='run')return
+ if(rescue>0){rescue=max(0,rescue-dt);dt*=.30}
  t+=dt
  if(rage&&floor(t*7)!==floor((t-dt)*7))tone([147,220,294,440,330,294,220,330][floor(t*7)%8],.085)
  rage=max(0,rage-dt);bonusTime=max(0,bonusTime-dt)
  if(!rage&&ground&&tier){hold-=dt;if(hold<=0){tier--;hold=1.5}}
  boost=max(0,boost-dt);flash=max(0,flash-dt);shake*=exp(-10*dt)
- lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16*(ground?1:airScale)
+ lean+=(steering()-lean)*dt*25*(ground?1:airScale)
  weather=conditions(x)
  updateBoards(dt)
- let board=boardAt(x),hill=slope(x),throttle=gas||keys.Space
+ let board=boardAt(x),hill=slope(x),throttle=(gas||keys.Space)&&!braking()
 
  coastTime=throttle?0:coastTime+dt
  let extra=pump(dt,hill,board)
@@ -422,9 +510,10 @@ function step(dt){
  if(ground&&wet())acc*=throttle?.9:.68
  if(boost&&throttle&&ground)acc+=72
  acc+=windDrag(x)*(ground?1:.35)
- if(rage&&throttle)acc=max(acc,(cap()-v)*3)
+ if(rage&&!braking())acc=max(acc,(cap()-v)*4)
  pumpGrace=max(0,pumpGrace-dt)
- if(!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
+ if(!rage&&!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
+ if(braking()){acc=ground?(wet()?-250:-370):-68;boost=0}
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
@@ -432,7 +521,7 @@ function step(dt){
  let crest=(x<10440||x>11150)&&((x>1170&&(x<5100||x>5900))||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-550&&vy-v*Math.tan(target)>3.1
  if(!ground&&fans.includes(ramp)&&y<164){fanHits++;vy=max(vy,50*airScale);kick=.7;tone(290,.26);feedback("气流接力！",mint,2)}
  if(ground&&(ramp||crest)){
-  airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
+  turnTime=rescue=rescueDir=0;saved=false;airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
   if(!ramp)vy=min(vy,56)
   if(ramp){
    y=height(ramp)
@@ -459,22 +548,20 @@ function step(dt){
   vy*=airScale;spin=0
  }
  if(!ground){
-  air+=dt;vy+=(lift(x,y,v)-220)*airScale**2*dt;y+=vy*dt
-  // Full deflection spins the bike. Release brakes rotation toward the nearest upright angle.
-  let turn=abs(lean)>.12?-lean*(air>.82?9.3:7.9):-wrap(a)*3.7
-  if(fleet.selected===2&&abs(lean)>.12)turn*=1.12
-  spin+=(turn*airScale-spin)*dt*14*airScale;a+=spin*dt
+  air+=dt;vy+=(lift(x,y,v)-220-(steering()>.55?65:0))*airScale**2*dt;y+=vy*dt
+  airControl(dt,h,target)
   let headX=x-25*sin(a),headY=y+25+24*cos(a)
   if((h< -200&&y<=-45)||(h>=-200&&height(ox)<-200&&y<h-7)){fail('落水');return}
   if(cos(a)<-.3&&headY-13<=height(headX)){fail('翻车');return}
   if(h> -200&&y<=h&&(!ramp||vy<=0)){
+   if(saved)a-=wrap(a-target)
    if(abs(wrap(a-target))>1.32){fail('翻车');return}
    if(air>.16)land(target,(v*Math.tan(target)-vy)/airScale)
-   ground=true
+   ground=true;rescue=0
   }
  }
  if(ground){
-  flight=null;air=0;y=h;vy=v*Math.tan(target);a=target-lean*(pressing?.13:.56)+acc*.00045;spin=0
+  flight=null;air=0;y=h;vy=v*Math.tan(target);a=target-lean*(pressing?.13:.56)+clamp(acc*.00045,-.15,.12)+rear*.85-nose*.8;spin=0
   if(ox<10980&&x>=10980){
    cleanCoast=coastTime>=.24
    if(cleanCoast){
@@ -502,7 +589,7 @@ function teaStep(dt,acc){
  if(drops.length<35&&Math.random()<over*5)drops.push({s:inversion>.35?(Math.random()>.5?1:-1):wave>0?-1:1,u:0,k:Math.random()})
  }
  for(let d of drops)d.u+=dt;drops=drops.filter(d=>d.u<.48)
- if(x>=end&&ground){mode='done';result();gas=false;tone(660,.3);setTimeout(()=>tone(880,.4),140)}
+ if(x>=end&&ground){mode='done';result();release();tone(660,.3);setTimeout(()=>tone(880,.4),140)}
 }
 function sky(base){
  let horizon=base-48,sun=W*.67,sy=horizon-40
@@ -645,7 +732,7 @@ let timer;function hud(){
  p.save();p.translate(W-h-33,h+42);p.scale(1.18,1.18);cup(0,0);p.restore()
 }
 function intro(){
- let mid=W/2,yy=mobile?max(180,H*.34):H*.18,k=min(1,(W-(mobile?14:215))/299)
+ let mid=W/2,yy=mobile?max(151,H*.34):H*.18,k=min(1,(W-(mobile?14:215))/299)
  c.save();c.translate(mid,yy);c.scale(k,k);c.transform(1,0,-.13,1,0,0)
  for(let i=0;i<6;i++){
  let z=(i-2.5)*47,u='这单不能超时'[i]
@@ -661,11 +748,12 @@ function predict(){
  let q=y,w=vy,z=x,speed=v
  for(let i=0;i<210;i++){
   let acc=-3+windDrag(z)*.35,previous=z
-  if(gas||keys.Space){if(rage>i/60)acc=max(acc,(cap()-speed)*3)}
-  else acc=-coastAir
+  if(braking())acc=-68
+  else if(rage>i/60)acc=max(acc,(cap()-speed)*4)
+  else if(!gas&&!keys.Space&&!pumpGrace)acc=-coastAir
   speed=max(0,speed+acc/60);z+=speed/60
   if(q<164&&fans.some(b=>previous<=b&&z>b))w=max(w,50*airScale)
-  w+=(lift(z,q,speed)-220)*airScale**2/60;q+=w/60
+  w+=(lift(z,q,speed)-220-(steering()>.55?65:0))*airScale**2/60;q+=w/60
   let h=height(z)
   if(h> -200&&q<=h)return [z,h,slope(z),q<h-8]
   if(h< -200&&q< -45)return [z,-45,0,true]
@@ -756,7 +844,7 @@ function orderHUD(){
  label('顾客',X,Y+23,9,white,1.3)
  label('珍珠 ×'+pearls.length,W-edge-33,edge+138,9,pearls.length===1?gold:white,1.5)
  if(t<until){
-  let size=min(11,(W-26)/dialog.length),w=dialog.length*size+17,yy=H-(mobile?103:78)
+  let size=min(11,(W-26)/dialog.length),w=dialog.length*size+17,yy=mobile?max(202,H-143):H-78
   c.fillStyle='#2c193fee';c.fillRect((W-w)/2,yy-10,w,21)
   label(dialog,W/2,yy,size,loss>.7?'#ffbd8d':white)
  }
@@ -764,7 +852,7 @@ function orderHUD(){
   let color=fireColor()
   c.strokeStyle=color;c.lineWidth=4;c.strokeRect(2,2,W-4,H-4)
   label('暴走  '+rage.toFixed(1)+'s',W/2,mobile?129:18,13,color,2)
- }else if(tier===8)label('满连 · 极速巡航',W/2,mobile?129:18,10,gold,1.8)
+ }else if(energy===100)label('氮气就绪',W/2,mobile?129:18,10,gold,1.8)
 }
 function receipt(){
  const cx=W/2,cy=H/2,done=mode==='done',w=min(268,W-12),col=done?mint:'#ff966c'
@@ -824,6 +912,10 @@ function trackFX(base,bx){
   }
   p.restore()
  }
+ if(ring){
+  p.save();p.globalAlpha=ring;p.strokeStyle=mint;p.lineWidth=3
+  p.beginPath();p.ellipse(bx,Y-6,13+(1-ring)*98,8+(1-ring)*23,0,0,2*PI);p.stroke();p.restore()
+ }
  if(flash>.35){
   for(let j=0;j<21;j++){
    let u=.92-flash
@@ -834,7 +926,11 @@ function trackFX(base,bx){
 function guidance(bx,base){
  let mid=W/2,top=mobile?max(164,H*.32):48
  let brake=bumps.some(([b,l])=>x>b+l/2-205&&x<b+l/2)
- if(brake&&ground&&t>=until)label(v>155?'！松手减速':'保持滑行',mid,H-75,12,v>155?gold:mint,2)
+ if(rescue||nose>0){
+  label(rescue?(rescueDir>0?'快前倾救车 →':'← 快后倾救车'):'← 前轮着地 · 快后倾',mid,top,15,gold,2)
+  c.fillStyle=red;c.fillRect(mid-45,top+15,90*(rescue?rescue/.3:nose/.38),4);return
+ }
+ if(brake&&ground&&t>=until)label(v>155?'！提前减速':'保持滑行',mid,H-(mobile?143:75),12,v>155?gold:mint,2)
  let board=boardAt(x)
  if(x>10550&&x<10980){
   label(coastTime>=.24?'保持滑行':'松手 · 滑过碎石带',mid,top,14,coastTime>=.24?mint:gold,2)
@@ -861,8 +957,8 @@ function guidance(bx,base){
   c.restore()
  }else{
   let jump=jumps.find(j=>j[0]>x),rough=bumps.find(([b,l])=>x<b+l/2&&x>b-145)
-  if(slope(x+18)<-.16&&x<9660)label('右滑压坡  →',mid,top,14,mint,2)
-  else if(launchPads.some(b=>b>x&&b-x<225))label('腾空长滑 · 松手回正',mid,top,13,mint,2)
+  if(slope(x+18)<-.16&&x<9660)label(dual?'前倾压坡  →':'右滑压坡  →',mid,top,14,mint,2)
+  else if(launchPads.some(b=>b>x&&b-x<225))label(dual?'长按方向空翻 · 松开回正':'腾空长滑 · 松手回正',mid,top,13,mint,2)
   else if(rough)label('减速带',mid,top,15,'#ffb184',2)
   else if(jump&&jump[0]-x<230)label(jump[3]>=130?'← 后倾蓄力':'准备飞跃',mid,top,14,gold,2)
   else label(sections.filter(([b])=>x>=b).at(-1)[1],mid,top,13,white,2)
@@ -915,10 +1011,10 @@ function meter(mid,B){
  }
  label(kmh,-29,-3,21,col,0,'center','monospace')
  label('km/h',7,-1,9,white)
- label(pressing?'压坡':!ground?'腾空':boost?'冲刺':lean<-.4?'后倾':gas||keys.Space?'加速':'滑行',40,-2,11,col)
+ label(braking()?'刹车':pressing?'压坡':!ground?'腾空':boost?'冲刺':lean<-.4?'后倾':gas||keys.Space?'加速':'滑行',40,-2,11,col)
  c.restore()
  if(charge>.04){
-  c.fillStyle=ink;c.fillRect(mid-52,B+26,104,7);c.fillStyle=mint;c.fillRect(mid-50,B+28,100*charge,3)
+  c.fillStyle=ink;c.fillRect(mid-52,B-20,104,7);c.fillStyle=mint;c.fillRect(mid-50,B-18,100*charge,3)
  }
 }
 
@@ -979,7 +1075,7 @@ function climate(){
 }
 function weatherHUD(){
  let msg=['晴朗','← 逆风减速','阵雨 · 湿滑','顺风提速 →','雷雨 · 阵风'][weather]
- let u=mobile?W/2:73,j=mobile?H-14:H-28
+ let u=mobile?W/2:73,j=mobile?H-73:H-94
  if(mobile&&charge>.04&&H<410)return
  c.fillStyle='#21152edd';c.fillRect(u-57,j-9,114,18)
  label('#'+routeId+'   '+msg,u,j,10,weather===4?gold:mint)
@@ -1009,7 +1105,12 @@ function showroom(){
  chip(X,Y+113,152,open?i===fleet.selected?'返回赛道':'骑这辆出发':'返回赛道',open?paint:'#b2a3bf',ink,13)
 }
 function chooseRide(){if(available(previewBike))changeRide();else garage=false}
+function schemeY(){return mode==='pause'?H/2+23:mobile?87:23}
+function schemeButton(){
+ chip(W/2,schemeY(),mobile&&mode==='ready'?74:112,dual?'双指 ⇄':'单指 ⇄','#533766',white,11)
+}
 function menuTap(X,Y){
+ if(!garage&&(mode==='ready'||mode==='pause')&&abs(Y-schemeY())<16&&abs(X-W/2)<(mobile?38:57)){toggleScheme();return true}
  let u=X-W/2,j=Y-H/2
  if(garage){
   if(abs(j+46)<32&&abs(u)>52)browse(u<0?-1:1)
@@ -1063,6 +1164,7 @@ function render(){
  p.save()
  if(!ground){p.translate(bx,base-y-25);p.rotate(-a);p.translate(-bx,-base+y+25)}
  else p.translate(0,-13*abs(sin(a-slope(x))))
+ if(ground&&shock){p.translate(bx,base-y);p.scale(1,1-.11*sin(PI*shock));p.translate(-bx,-base+y)}
  if(mode==='launch'){
   let u=launchPower
   for(let i=0;i<14;i++){
@@ -1085,18 +1187,22 @@ function render(){
  panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
  for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
  c.drawImage(layer,0,0);label('按住蓄力',mid+12,B-1,18,ink)
- label('按住 3 秒弹射   ·   8 连自动暴走',mid,B+35,10,white,1)
+ label('按住 3 秒弹射   ·   特技充能，手动氮气',mid,B+35,10,white,1)
+ schemeButton()
  if(garage)showroom()
  }else if(mode==='launch'){
- launchPanel(mid,B)
+ launchPanel(mid,dual?B-54:B)
+ if(dual)drawPads()
  }else if(mode=='run'){
  guidance(bx,base)
- meter(mid,B)
- orderHUD();weatherHUD()
+ meter(mid,mobile?H-109:B)
+ orderHUD();weatherHUD();drawPads()
  }else if(mode=='pause'){
  c.fillStyle='#211731bb';c.fillRect(0,0,W,H)
  label('已暂停',mid,H/2-57,27,gold,3)
- label('按住加速   ·   左右滑动空翻',mid,H/2-5,12,white)
+ label(dual?'左手控倾角 · 右手油门刹车':'按住加速 · 左右滑动空翻',mid,H/2-22,12,white)
+ label(mobile?'松方向回正 · 反向急停':'空格油门  A / D 倾斜  S 刹车  F 氮气',mid,H/2-4,10,white)
+ schemeButton()
  label('点击继续',mid,H/2+57,16,gold,2)
  label('重新开始',mid,H/2+98,12,white,1)
  }else receipt()
@@ -1108,7 +1214,7 @@ function press(){
  if(mode=='ready'){mode='launch';launchTime=launchPower=0;tone(480)}
  return true
 }
-function release(){gas=false;drag=0;pointer=null}
+
 function pause(){if(mode==='launch'){release();reset();return}if(mode=='run'||mode=='pause'){mode=mode=='run'?'pause':t?'run':'ready';release();keys={}}}
 function sound(){if(!ac&&window.AudioContext)ac=new AudioContext();if(ac?.state=='suspended')ac.resume()}
 canvas.onpointerdown=e=>{
@@ -1119,10 +1225,31 @@ canvas.onpointerdown=e=>{
  if(j<h+29&&u<h+58&&mode!='done'&&mode!='failed'){
  if(u>h+27){mute=!mute;tone(700)}else if(mode=='ready'){mode='pause'}else pause()
  return}
- if(pointer==null&&press()){gas=true;startX=e.clientX;pointer=e.pointerId;canvas.setPointerCapture(pointer)}
+ let riding=mode==='run'||mode==='launch'
+ let id=riding?hitPad(W-u,j):-1
+ if(id===2&&mode==='run'){nitro();return}
+ if(mode==='launch'&&id===2)id=4
+ if(!dual&&pointer!==null)return
+ if(!riding&&!press())return
+ if(id<0)id=4
+ if(!dual){pointer=e.pointerId;startX=e.clientX}
+ fingers.set(e.pointerId,id);syncFingers();canvas.setPointerCapture(e.pointerId)
 }
-canvas.onpointermove=e=>{if(pointer===e.pointerId){let reach=min(65,innerWidth*.125);drag=clamp((e.clientX-startX)/reach,-1,1);startX=e.clientX-drag*reach}}
-canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(pointer===e.pointerId)release()}
+canvas.onpointermove=e=>{
+ if(!fingers.has(e.pointerId))return
+ if(dual){
+  let id=hitPad(e.clientX*W/innerWidth,e.clientY*H/innerHeight),old=fingers.get(e.pointerId)
+  if(mode==='run'&&id!==old&&id>=0&&id!==2&&(id<2)===(old<2)){fingers.set(e.pointerId,id);syncFingers()}
+ }else{
+  let reach=min(62,innerWidth*.12),q=clamp((e.clientX-startX)/reach,-1,1)
+  drag=Math.sign(q)*max(0,(abs(q)-.1)/.9);startX=e.clientX-q*reach
+ }
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ if(!fingers.delete(e.pointerId))return
+ if(pointer===e.pointerId){drag=0;pointer=null}
+ syncFingers()
+}
 oncontextmenu=e=>e.preventDefault()
 onkeydown=e=>{if(e.repeat)return;sound()
  if(garage){
@@ -1135,6 +1262,8 @@ onkeydown=e=>{if(e.repeat)return;sound()
   if(e.code==='KeyN'){shuffleRoute();return}
   if(e.code==='KeyG'){reset();openGarage();return}
  }
+ if(e.code==='KeyF'||e.code==='ShiftLeft'){nitro();return}
+ if(e.code==='KeyC'&&(mode==='ready'||mode==='pause')){toggleScheme();return}
  if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
 onkeyup=e=>keys[e.code]=false
 onblur=()=>{if(mode=='run'||mode=='launch')pause();motor()}
