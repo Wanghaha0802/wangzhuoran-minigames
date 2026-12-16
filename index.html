@@ -1160,12 +1160,26 @@ function showroom(){
  chip(X,Y+113,152,open?i===fleet.selected?'返回赛道':'骑这辆出发':'返回赛道',open?paint:'#b2a3bf',ink,13)
 }
 function chooseRide(){if(available(previewBike))changeRide();else garage=false}
+let paceScale=.85
+try{if(localStorage.getItem('tea-pace')==='1')paceScale=1}catch{}
+function togglePace(){
+ paceScale=paceScale===1?.85:1
+ try{localStorage.setItem('tea-pace',String(paceScale))}catch{}
+ tone(paceScale===1?880:660)
+}
+function settingsX(){return W/2-(mobile&&mode==='ready'?18:0)}
 function schemeY(){return mode==='pause'?H/2+23:mobile?87:23}
 function schemeButton(){
- chip(W/2,schemeY(),mobile&&mode==='ready'?74:112,dual?'双指 ⇄':'单指 ⇄','#533766',white,11)
+ const X=settingsX(),Y=schemeY()
+ chip(X-43,Y,60,dual?'双指 ⇄':'单指 ⇄','#533766',white,11)
+ chip(X+32,Y,82,paceScale===1?'原速 1×':'控车 0.85×','#264955',mint,11)
 }
 function menuTap(X,Y){
- if(!garage&&(mode==='ready'||mode==='pause')&&abs(Y-schemeY())<16&&abs(X-W/2)<(mobile?38:57)){toggleScheme();return true}
+ if(!garage&&(mode==='ready'||mode==='pause')&&abs(Y-schemeY())<16&&abs(X-settingsX())<75){
+  if(X<settingsX()-10)toggleScheme()
+  else togglePace()
+  return true
+ }
  let u=X-W/2,j=Y-H/2
  if(garage){
   if(abs(j+46)<32&&abs(u)>52)browse(u<0?-1:1)
@@ -1322,11 +1336,24 @@ onkeydown=e=>{if(e.repeat)return;sound()
   if(e.code==='KeyG'){reset();openGarage();return}
  }
  if(e.code==='KeyF'||e.code==='ShiftLeft'){nitro();return}
+ if(e.code==='KeyV'&&!garage&&(mode==='ready'||mode==='pause')){togglePace();return}
  if(e.code==='KeyC'&&(mode==='ready'||mode==='pause')){toggleScheme();return}
  if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
 onkeyup=e=>keys[e.code]=false
 onblur=()=>{if(mode=='run'||mode=='launch')pause();motor()}
 let last=performance.now(),buffer=0
-function frame(now){motor();let dt=min(.08,(now-last)/1000);last=now;buffer+=dt;if(mode!='pause')clock+=dt;while(buffer>=1/120){step(1/120);buffer-=1/120}render();requestAnimationFrame(frame)}
+// Scale elapsed riding time, keeping the original physics step and the 3 real seconds of launch.
+function advanceFrame(elapsed){
+ if(mode==='pause')return
+ const dt=elapsed*(mode==='run'?paceScale:1)
+ clock+=dt;buffer+=dt
+ while(buffer+1e-10>=1/120){
+  step(1/120);buffer-=1/120
+ }
+}
+function frame(now){
+ motor();advanceFrame(min(.08,(now-last)/1000));last=now
+ render();requestAnimationFrame(frame)
+}
 requestAnimationFrame(frame)
 </script></html>
