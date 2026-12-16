@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.5</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.6</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -290,7 +290,7 @@ function pump(dt,hill){
     pumpGrace=.48
     let before=v
     trick(grade,rank===2?2:1,0)
-    v=min(topSpeed,before*(1+gain/100*(1-.02*tune[3])));bonus=round((v-before)*.36)
+    v=min(topSpeed,before*(1+gain/100*(ride===5?1.1:1)*(1-.02*tune[3])));bonus=round((v-before)*.36)
     gain=round((v/before-1)*100)
     if(rank===2){
      ring=1
@@ -384,7 +384,14 @@ const specials=[
  [4,'十枚鲜蛋',650,320,52,90],[5,'婚礼蛋糕',900,450,50,90]]
 const six=(n=0)=>Array(6).fill(n)
 function factory(){return {hp:six(100),own:six(),lvl:six()}}
-vehicles.push(['应急小电驴','#abc8ec','#476386','免维修 · 仅接日常单','欠款或自有车全停驶时可借'])
+// Vehicle ids are persisted. Keep the loaner at 4 even though it is displayed last.
+vehicles.push(
+ ['应急小电驴','#abc8ec','#476386','免维修 · 仅接日常单','欠款或自有车全停驶时可借'],
+ ['小核','#bac7e3','#485372','曜石黑  ·  压坡加速收益 +10%','初始车辆'],
+ ['小九','#f4faff','#3acfeb','云朵白  ·  湿地抓地力 +8%','初始车辆'],
+ ['小牛','#cee6ff','#557ebf','冰川蓝  ·  货损 −8%','初始车辆']
+)
+const garageOrder=[0,5,6,7,1,2,3,4]
 const slot='tea-courier-v19'
 let book={rev:0,wallet:0,normal:0,insured:0,serial:0,bag:[],last:-1,bikes:vehicles.map(factory),fleet,best}
 let dirty=false,stale=false
@@ -401,12 +408,16 @@ function save(){
  }catch{dirty=true;return false}
 }
 window.addEventListener('storage',e=>{if(e.key===slot&&e.newValue&&JSON.parse(e.newValue).rev!==book.rev)stale=true})
-function available(i){return [true,fleet.deliveries>=1,fleet.spins>=3,fleet.deliveries>=3][i]}
+if(book.bikes.length<vehicles.length){
+ while(book.bikes.length<vehicles.length)book.bikes.push(factory())
+ save()
+}
+function available(i){return [true,fleet.deliveries>=1,fleet.spins>=3,fleet.deliveries>=3,false,true,true,true][i]}
 function roadworthy(i){return available(i)&&book.bikes[i].hp.slice(0,4).every(h=>h>0)}
-function canBorrow(){return book.wallet<0||![0,1,2,3].some(roadworthy)}
-function canRide(i){return i===4?canBorrow():roadworthy(i)}
+function canBorrow(){return book.wallet<0||!garageOrder.some(roadworthy)}
+function canRide(i){return i===4?(book.active?.ride===4||canBorrow()):roadworthy(i)}
 function autoRide(){
- if(!canRide(fleet.selected))fleet.selected=[0,1,2,3,4].find(canRide)
+ if(!canRide(fleet.selected))fleet.selected=garageOrder.find(canRide)
 }
 function reward(win){
  let before=vehicles.map((_,i)=>available(i))
@@ -456,7 +467,7 @@ function selectJob(){
  const car=book.bikes[ride]
  tune=car.lvl.slice();health=car.hp.slice()
  pen=health.map(q=>q>=60?0:q>=30?.05:.12)
- protection=(1-tune[4]*.05)*(health[4]?1+pen[4]:1.25)
+ protection=(ride===7?.92:1)*(1-tune[4]*.05)*(health[4]?1+pen[4]:1.25)
  trip={pay:0,chain:false,lastPump:-Infinity,gas:0,skid:0,wear:six(),slams:0,tilt:0,eggs:0,hit:-5,boosting:false}
 }
 function eligible(o){
@@ -708,7 +719,7 @@ function step(dt){
    throttle?pace*max(0,abs(sin(hill))-.28)*(wet()?1.28:.8):0
   slip=clamp(slip+dt*(skid>slip?(skid-slip)*11:-(throttle||braking()?1.12:3.5)),0,1)
   if(slip>.26&&v>20)trip.skid+=dt
-  grip=clamp((1+.04*tune[2])*(1-pace*(1.13-slick))*(1-slip*.64),.28,1)
+  grip=clamp((ride===6&&wet()?1.08:1)*(1+.04*tune[2])*(1-pace*(1.13-slick))*(1-slip*.64),.28,1)
  }else{grip=1;slip=max(0,slip-dt*2)}
  backTime=ground&&steering()<-.1?backTime+dt:0
  if(ground)weightTransfer(dt,hill,throttle)
@@ -931,10 +942,13 @@ function drawKit(id,body,shade){
   if(batt>=5){panel(7,-15,5,11,blue,1);r(8,-12,2,6,cyan);r(-5,-14,10,2,cyan)}
  }
  if(sus){
+  p.save()
+  if(id>=5){p.translate(-1,-4);p.scale(1,.72)}
   line(13,-23,17,-10,ink,4)
   for(let j=0;j<4;j++)line(12+j,-21+j*3,16+j,-22+j*3,sus>=2?gold:steel,sus>=2?2:1)
   if(sus>=3)panel(19,-23,5,10,pink,1)
   if(sus>=4){line(9,-21,13,-11,ink,3);line(10,-21,14,-11,cyan,2)}
+  p.restore()
   if(sus>=5){line(-24,-19,-17,-9,ink,4);line(-23,-19,-16,-9,cyan,2);r(-26,-20,5,4,steel)}
  }
  if(box){
@@ -954,7 +968,7 @@ function drawKit(id,body,shade){
   }
  }
  let hp=garage?book.bikes[id].hp:health
- if(min(...hp)<60){line(-25,-32,-22,-29,ink);line(-22,-29,-25,-26,ink)}
+ if(min(...hp)<60&&(!garage||id<5||box||part===4)){line(-25,-32,-22,-29,ink);line(-22,-29,-25,-26,ink)}
  if(min(...hp)<30)for(let i=0;i<3;i++){
   let q=(clock*1.7+i/3)%1;oval(-28-12*q,-12-14*q,round(q*4),round(q*4),'#433248b0')
  }
@@ -1008,9 +1022,155 @@ function parcel(){
 }
 const pinkCream='#ff9dc4'
 
+// Build each fairing on a one-pixel grid. Keeping it separate from the
+// spinning rims lets the same silhouette work on the road and in the garage.
+const shells=new Map()
+function paintShell(id){
+ const img=document.createElement('canvas')
+ img.width=68;img.height=48
+ const g=img.getContext('2d')
+ g.translate(34,47)
+ const D='#111423',N='#222b40',S='#414c68',M='#78859b',L='#b4c7d8',W='#f7feff'
+ const A='#ffc243',C='#20edff',I='#cfe4fa',B='#84a6d0',F='#395581'
+ function bar(u,v,w,h,color){g.fillStyle=color;g.fillRect(u,v,w,h)}
+ function pen(color,...pts){
+  for(let i=2;i<pts.length;i+=2){
+   const x=pts[i-2],y=pts[i-1],dx=pts[i]-x,dy=pts[i+1]-y,n=max(1,abs(dx),abs(dy))
+   for(let j=0;j<=n;j++)bar(round(x+j*dx/n),round(y+j*dy/n),1,1,color)
+  }
+ }
+ function fill(color,...pts){
+  const rows=pts.filter((_,i)=>i%2)
+  for(let y=min(...rows);y<max(...rows);y++){
+   const xs=[]
+   for(let j=0,i=pts.length-2;j<pts.length;i=j,j+=2){
+    let a=pts[i+1],b=pts[j+1]
+    if((a>y)!==(b>y))xs.push(round(pts[i]+(pts[j]-pts[i])*(y-a)/(b-a)))
+   }
+   xs.sort((a,b)=>a-b)
+   for(let j=0;j<xs.length;j+=2)bar(xs[j],y,xs[j+1]-xs[j],1,color)
+  }
+  pen(color,...pts,pts[0],pts[1])
+ }
+ // Fork, rear shock, swingarm, saddle and slatted step.
+ fill(D,-25,-18,-18,-18,-13,-10,-3,-10,-3,-6,-18,-6,-20,-9,-21,-13,-26,-11)
+ pen(M,-22,-16,-18,-9);pen(S,-18,-9,-7,-9)
+ for(let j=0;j<3;j++)pen(L,-23+j,-15+j*2,-21+j,-16+j*2)
+ fill(D,13,-23,18,-23,18,-9,16,-7,14,-9)
+ pen(L,15,-21,16,-10);pen(M,16,-21,17,-11)
+ fill(D,-25,-20,-21,-24,-4,-24,-1,-21,-2,-14,10,-14,12,-24,10,-29,15,-31,21,-20,14,-17,8,-6,-8,-6,-16,-14,-24,-15)
+ fill(N,-23,-19,-9,-20,-3,-19,-4,-14,-7,-12,-20,-16)
+ bar(-6,-13,17,2,S);bar(-3,-13,11,1,M)
+ for(let u=-4;u<9;u+=3)bar(u,-13,1,1,D)
+ // Front mudguards.
+ fill(D,8,-12,11,-17,16,-19,22,-18,26,-14,26,-12,19,-14,14,-14,10,-11)
+ if(id===5){
+  // Smoked graphite body, faceted side cover, sweeping silver running light.
+  fill(N,-26,-18,-22,-21,-10,-21,-5,-18,-8,-10,-13,-12,-17,-15,-25,-15)
+  fill(S,-25,-18,-21,-20,-12,-20,-8,-18,-16,-18,-22,-16)
+  pen(L,-24,-18,-19,-20,-12,-20,-8,-18);pen(M,-16,-16,-11,-17,-9,-17)
+  pen(W,-20,-17,-18,-17,-16,-19);bar(-15,-19,2,1,'#ff485b')
+  fill(S,-10,-12,-6,-11,8,-11,11,-17,13,-16,8,-8,-6,-8)
+  bar(-7,-11,14,1,L);pen('#47bfcb',-12,-13,-10,-14,-9,-13)
+  fill(N,10,-15,14,-18,20,-18,25,-14,19,-16,14,-16)
+  pen(M,12,-16,15,-18,20,-18,23,-16);bar(20,-17,2,1,W)
+  fill(D,8,-12,11,-22,10,-30,12,-33,18,-31,23,-26,26,-19,25,-16,17,-18,13,-14)
+  fill(S,12,-29,15,-31,19,-29,23,-24,24,-21,20,-22,14,-26)
+  fill(M,15,-30,18,-29,22,-24,20,-24,16,-27)
+  pen(L,16,-29,19,-27,21,-25);bar(17,-28,2,1,W)
+  fill(N,10,-26,14,-24,20,-19,15,-19,9,-12,12,-21)
+  pen(M,10,-15,14,-21,13,-23);pen(S,14,-24,20,-20,24,-20)
+  pen('#80ddff',13,-27,18,-22,22,-20,25,-20)
+  pen(W,13,-28,18,-23,22,-21,25,-21,25,-22)
+  bar(21,-19,4,1,L);bar(23,-19,2,1,W)
+  fill(D,9,-32,12,-36,17,-36,20,-32,17,-30,12,-30)
+  pen(L,11,-35,16,-36,19,-33);bar(14,-34,3,2,N);pen(B,8,-34,10,-34);bar(21,-19,3,1,W)
+ }else if(id===6){
+  // Rounded ivory cowl with a deep footwell, cyan strip and pillion backrest.
+  bar(-22,-30,3,10,D);bar(-21,-29,1,6,M)
+  fill(D,-25,-32,-23,-34,-18,-34,-16,-32,-16,-29,-24,-29)
+  bar(-23,-33,5,1,M);bar(-24,-32,7,2,S)
+  fill(W,-25,-19,-22,-21,-15,-21,-8,-18,-13,-18,-15,-14,-12,-10,7,-10,11,-20,14,-21,10,-10,7,-7,-9,-7,-15,-13,-23,-15)
+  fill('#c3cdde',-24,-17,-15,-19,-16,-14,-12,-10,-17,-14,-23,-15)
+  pen(L,-14,-12,-9,-8,7,-8,12,-18)
+  bar(-21,-18,2,2,'#fd6566');bar(-20,-19,1,4,'#a14a64')
+  fill(W,9,-13,12,-16,16,-18,20,-18,24,-15,25,-14,18,-15,14,-15,10,-11)
+  pen(L,12,-15,16,-16,21,-16,24,-15)
+  fill(D,8,-10,11,-19,10,-29,11,-32,15,-33,20,-30,24,-25,26,-22,25,-19,27,-17,20,-18,15,-18,12,-13)
+  fill(W,11,-29,12,-31,15,-32,19,-30,22,-27,24,-24,16,-24,13,-22,11,-23)
+  fill('#d6dfed',11,-29,13,-30,14,-26,18,-24,15,-24,13,-22,11,-23)
+  bar(15,-29,2,2,M);bar(16,-29,1,1,W)
+  fill(W,7,-10,10,-21,12,-22,17,-20,20,-19,14,-19,10,-11,8,-9)
+  pen(L,10,-12,12,-19,16,-20)
+  bar(16,-23,10,2,'#039ac6');bar(16,-23,11,1,C);bar(21,-23,5,1,'#86ffff');bar(20,-22,6,1,C)
+  bar(19,-21,6,1,S);bar(20,-21,1,1,W);bar(23,-21,1,1,W)
+  pen(M,17,-19,25,-19,26,-18)
+  fill(D,9,-32,10,-35,14,-36,15,-39,17,-39,21,-34,19,-31,14,-32)
+  fill(S,14,-36,16,-38,20,-34,16,-35)
+  pen(W,15,-38,17,-37,19,-35);bar(9,-34,5,1,M)
+ }else{
+  // Angular pearl-blue panels, yellow sill markers, high split mirrors.
+  fill(D,-28,-23,-30,-27,-22,-26,-18,-23,-16,-20,-23,-20)
+  pen(B,-27,-23,-29,-26,-23,-25,-19,-23)
+  fill(I,-26,-18,-22,-22,-16,-21,-7,-18,-8,-12,-12,-10,-16,-13,-22,-15)
+  fill(B,-26,-18,-22,-21,-16,-21,-10,-18,-16,-18,-21,-15)
+  pen(W,-25,-18,-21,-21,-16,-21,-9,-18)
+  pen(W,-21,-15,-17,-18,-10,-17);bar(-14,-16,4,1,F)
+  pen(F,-10,-12,-7,-11,8,-11,13,-21);pen(I,-8,-12,7,-12,12,-21)
+  for(let j=0;j<5;j++)bar(-7+j*3,-9,2,1,j%2?M:A)
+  fill(I,9,-12,12,-17,15,-17,17,-18,21,-17,25,-14,16,-15,13,-14,11,-10)
+  pen(W,14,-16,18,-17,22,-16);pen(F,16,-16,21,-15)
+  fill(D,7,-9,10,-20,9,-28,12,-33,18,-31,24,-26,26,-19,20,-18,16,-20,12,-14)
+  fill(I,8,-12,11,-21,10,-28,12,-30,15,-24,20,-21,14,-19)
+  fill(B,9,-14,12,-22,11,-29,15,-24,15,-21)
+  pen(W,11,-27,13,-23,17,-21)
+  fill(I,14,-29,17,-30,21,-28,24,-24,24,-23,20,-23,15,-25)
+  pen(W,15,-27,19,-25,23,-25);pen(F,15,-24,20,-22,24,-22)
+  bar(21,-21,4,2,'#fff2c8');bar(20,-19,3,1,A)
+  fill(D,10,-32,10,-36,18,-35,20,-29,17,-27,13,-29)
+  pen(F,12,-34,16,-34,17,-29);bar(14,-32,2,4,N)
+  pen(D,13,-33,12,-38,9,-40);pen(D,18,-34,21,-39,24,-41)
+  fill(D,5,-41,8,-43,12,-42,11,-39,6,-39)
+  fill(D,22,-42,26,-44,29,-43,28,-40,23,-40)
+  pen(B,5,-41,8,-43,11,-42);pen(I,23,-42,26,-44,29,-43);bar(7,-42,4,1,F);bar(24,-43,4,1,B);bar(25,-42,3,1,F);pen(B,13,-35,13,-38,11,-40);pen(B,19,-34,21,-38,23,-39)
+ }
+ // Reflector, axle pin, grips and tail lamp.
+ bar(15,-13,2,4,D);bar(15,-13,1,3,A);bar(16,-9,2,2,L)
+ bar(7,-34,7,3,D);bar(8,-34,5,1,M);bar(7,-33,1,2,S)
+ fill(D,-24,-22,-21,-25,-11,-25,-5,-24,-2,-22,-3,-20,-13,-21,-21,-21)
+ pen(S,-22,-23,-20,-24,-11,-24,-6,-23,-4,-22)
+ pen(id===7?B:M,-21,-24,-14,-24);bar(-11,-23,1,2,S)
+ bar(-26,-20,4,2,D);bar(-26,-20,3,1,'#ff7753');bar(-26,-19,3,1,'#f02a4c')
+ shells.set(id,img)
+ return img
+}
+function cityBike(id){
+ const black='#101424',accent=vehicles[id][1]
+ for(const u of [-16,16]){
+  oval(u,-8,8,8,black);oval(u,-8,6,6,'#4a526e');oval(u,-8,5,5,'#171e32')
+  for(let j=0;j<5;j++){
+   let q=j*PI*.4+x/8
+   line(u,-8,u+cos(q)*5,-8+sin(q)*5,'#778295')
+  }
+  oval(u,-8,3,3,'#9aa5b4');oval(u,-8,2,2,black);r(u,-9,1,2,accent)
+ }
+ p.imageSmoothingEnabled=false
+ p.drawImage(shells.get(id)||paintShell(id),-34,-47)
+ if(!garage||viewLevels()[4]||part===4){
+  panel(-29,-41,19,18,black,1)
+  r(-28,-39,17,2,accent);r(-28,-36,17,11,vehicles[id][2])
+  r(-26,-36,1,11,accent);r(-23,-35,7,2,black)
+  r(-22,-33,5,6,white);r(-21,-30,3,2,'#d78042');r(-20,-37,1,3,white)
+  r(-29,-28,4,2,red)
+ }
+}
 function bike(X,Y,angle){
  let id=garage?previewBike:ride,[,gold,paint]=vehicles[id]
  p.save();p.translate(round(X),round(Y));p.rotate(-angle)
+ if(id>=5){
+  cityBike(id)
+  if(garage){drawKit(id,gold,paint);p.restore();return}
+ }else{
  for(let k of [-16,16]){
  oval(k,-8,8,8,ink);oval(k,-8,5,5,'#a58ca0');oval(k,-8,4,4,'#574867')
  for(let j=0;j<4;j++){let q=j*PI/2+x/8;line(k,-8,k+cos(q)*4,-8+sin(q)*4,white)}
@@ -1028,6 +1188,7 @@ function bike(X,Y,angle){
  line(8,-11,14,-23,ink,6);line(10,-11,15,-22,gold,3)
  panel(11,-28,11,8,gold);r(19,-26,3,4,white)
  line(14,-26,12,-33,ink);oval(12,-33,2,1,ink)
+ }
  line(-6,-25,4,-24,ink,6);line(4,-24,4,-15,ink,5);r(5,-17,6,3,white)
  p.save();p.translate(-5,-25);p.rotate(lean*(pressing?.32:.52)+v*.001)
  oval(1,-7,8,10,ink);oval(1,-7,6,8,gold);r(-5,-7,3,6,paint)
@@ -1039,6 +1200,11 @@ function bike(X,Y,angle){
  r(-6,-34,6,2,white);r(-9,-32,3,2,white)
  panel(-1,-29,18,5,gold,1);oval(-5,-23,5,5,ink);oval(-5,-23,3,3,'#f28b30')
  r(9,-23,2,4,ink);r(5,-19,3,2,'#ff9780');r(10,-17,2,1,ink)
+ if(id>=5){
+  const stripe=['#edfaff','#24edff','#264369'][id-5]
+  r(-10,-32,2,6,stripe);r(-8,-35,3,3,stripe);r(-7,-26,5,2,stripe)
+  if(id===5){r(-8,-29,8,2,'#202333');r(0,-29,13,2,'#202333')}
+ }
  p.restore();drawKit(id,gold,paint);p.restore()
 }
 function cup(X,Y){
@@ -1153,7 +1319,7 @@ function orderHUD(){
  if(rage){c.strokeStyle=fireColor();c.lineWidth=3;c.strokeRect(1,1,W-2,H-2)}
 }
 const plum='#51375e',ocean='#245366',peach='#ff9874',pale='#dcbfe0'
-let buttons=[],modal=null,part=0,tab='改装',preview=false,marked=new Set(),toast='',toastAt=0,sparks=0
+let buttons=[],modal=null,part=0,tab='改装',preview=false,marked=new Set(),toast='',toastAt=0,sparks=-Infinity
 let skipped=false,details=false,history=false,lowOK=false
 const sign=n=>n>0?'+'+n:''+n
 function rect(x,y,w,h,col){c.fillStyle=col;c.fillRect(round(x),round(y),round(w),round(h))}
@@ -1193,7 +1359,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.5',W-left-74,left+12,8,white,1)
+ label('V19.6',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
@@ -1231,10 +1397,10 @@ function openGarage(){
  garage=true;previewBike=fleet.selected;part=0;tab='改装';preview=false;marked.clear()
 }
 function browse(n){
- previewBike=(previewBike+n+5)%5;preview=false;marked.clear();tone(540)
+ previewBike=garageOrder[(garageOrder.indexOf(previewBike)+n+garageOrder.length)%garageOrder.length];preview=false;marked.clear();tone(540)
 }
 function chooseRide(){
- if(!canRide(previewBike)){notify('请先修复停驶部件');return}
+ if(!canRide(previewBike)){notify(previewBike===4?'当前无需借车':available(previewBike)?'请先修复停驶部件':vehicles[previewBike][4]);return}
  fleet.selected=previewBike;if(previewBike===4)book.risky=false;save();selectJob();garage=false;lowOK=false;tone(880)
 }
 function purchase(){
@@ -1268,17 +1434,26 @@ function showroom(){
  let q=Y+19
  label('改装车库',X-106,q,13,gold,0,'left');coin(X+19,q,book.wallet)
  button(X+94,q,28,'×',()=>garage=false,plum,white,17,23)
- let k=1.08
- p.clearRect(0,0,W,H);p.save();p.translate(round(X),round(Y+92));p.scale(k,k)
- oval(0,0,38,3,plum);bike(0,0,0);p.restore()
+ const display=id>=5
+ p.clearRect(0,0,W,H);p.save();p.translate(round(X),round(Y+92))
+ if(!display)p.scale(1.08,1.08)
+ if(display){
+  for(let j=0;j<5;j++)r(-33-j,-33+j*7,67+j*2,7,['#392a4b','#443355','#513e64','#644971','#785989'][j])
+  r(-37,0,75,1,'#a0779a');r(-35,2,71,1,'#624863')
+  oval(0,0,30,2,'#241a34')
+ }else oval(0,0,38,3,plum)
+ bike(0,0,0);p.restore()
  if(performance.now()-sparks<600)for(let j=0;j<20;j++){
   let u=(performance.now()-sparks)/600
   r(X+cos(j*5)*48*u,Y+63+sin(j*5)*40*u+10*u*u,2,3,j%2?white:gold)
  }
- c.drawImage(layer,0,0)
+ if(display){
+  const scale=viewLevels()[4]||part===4?1.45:id===7?1.55:1.7
+  c.drawImage(layer,round(X)-44,round(Y+92)-50,88,55,X-44*scale,Y+92-50*scale,88*scale,55*scale)
+ }else c.drawImage(layer,0,0)
  button(X-87,Y+65,34,'‹',()=>browse(-1),plum,white,20,32)
  button(X+87,Y+65,34,'›',()=>browse(1),plum,white,20,32)
- label(bikeInfo[0]+'  '+(id+1)+'/5',X,Y+106,12,bikeInfo[1])
+ label(bikeInfo[0]+'  '+(garageOrder.indexOf(id)+1)+'/'+garageOrder.length,X,Y+106,12,bikeInfo[1])
  label(bikeInfo[3],X,Y+122,10,white)
  if(editing){
   for(let j=0;j<2;j++){
