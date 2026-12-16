@@ -33,12 +33,12 @@ function burst(amount){
  kick=1;shake=max(2,shake);v=min(310,v+amount);boost=max(boost,1.08)
  tone(360+chain*46,.15);setTimeout(()=>{if(mode=='run')tone(820,.18)},65)
 }
-function pump(dt,hill,route){
+function pump(dt,hill,board){
  const downhill=max(0,-sin(hill))
- pressing=ground&&!route&&v>50&&downhill>.1&&lean>.36
+ pressing=ground&&!board&&v>50&&downhill>.1&&lean>.36
  if(pressing)charge=min(1,charge+dt*(2.1+downhill)*lean)
  else if(charge>0){
-  if(!route&&ground&&hill>-.15&&hill<.52&&charge>.22&&lean<.65){
+  if(!board&&ground&&hill>-.15&&hill<.52&&charge>.22&&lean<.65){
    chain++;chainTTL=4.8;pumpGrace=.38
    burst(25+charge*28+min(4,chain)*5)
    feedback('压坡加速  ×'+chain,mint,2)
@@ -104,7 +104,7 @@ function motor(){
  set(wind.gain,on*(u*u*.23+kick*.17))
 }
 
-function reset(){resetRide();for(let f of forks){f.high=false;f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=combo=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
+function reset(){resetRide();for(let f of boards){f.angle=f.omega=0}failure="";startAngle=0;flight=null;air=boost=combo=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
 function tone(freq,len=.09){if(mute||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=freq;g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+len);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+len)}
 const sections=[[0,'海岸波浪道'],[630,'碗形深谷'],[1130,'飞跃码头'],[1800,'跨海桥'],[2340,'天台落差'],[2850,'搓板路'],[3250,'大回坡'],[3800,'双峰峡谷'],[4390,'最后一跃']]
 const jumps=[[1990,139,62,112,34,-.3],[4690,160,77,195,43,-.32]]
@@ -133,32 +133,21 @@ for(let [b,l,h,g,d,k] of jumps){
  segment(b+g,b+g+180,u=>d*(1-u)**2)
 }
 const lips=[1290,1990,2630,3540,4690]
-const forks=jumps.map(([lip,l,h,g,d],i)=>({
- start:i?4372:1660,lip,join:lip+g,gap:g,deck:d,pivot:lip-90,
- high:false,angle:0,omega:0
+const boards=jumps.map(([lip,,,g],i)=>({
+ start:i?4372:1660,lip,join:lip+g,gap:g,pivot:lip-90,
+ angle:0,omega:0
 }))
-let startY
-function forkAt(z){return forks.find(f=>z>=f.start&&z<f.join)}
-function upcoming(){return forks.find(f=>x>=f.start-360&&x<f.start)}
-function choose(high){
- const f=upcoming()
- if(!f||mode!='run'||f.high===high)return
- f.high=high;tone(high?820:490)
-}
+function boardAt(z){return boards.find(f=>z>=f.start&&z<f.join)}
 function blend(a,b,u){return a+(b-a)*(.5-.5*cos(PI*clamp(u,0,1)))}
-function pathY(f,z,high){
+function pathY(f,z){
  const origin=terrain[f.start],offset=z-f.pivot
- if(!high){
-  if(z<f.start+150)return blend(origin,-28,(z-f.start)/150)
-  return blend(-28,f.deck,(z-f.join+162)/162)
- }
  if(z>f.lip)return -500
  if(offset< -90)return blend(origin,84-90*f.angle,(z-f.start)/(f.pivot-90-f.start))
  return 84+offset*f.angle
 }
 function updateBoards(dt){
- for(let f of forks){
-  let arm=(x-f.pivot)/90,loaded=f.high&&ground&&abs(arm)<=1
+ for(let f of boards){
+  let arm=(x-f.pivot)/90,loaded=ground&&abs(arm)<=1
   // Torque from the tyre contact and rider weight, spring return and damping.
   let torque=loaded?-5.8*(arm+lean*.64):0
   f.omega+=(torque-11*f.angle-2.6*f.omega)*dt
@@ -168,8 +157,8 @@ function updateBoards(dt){
 }
 reset()
 function height(z){
- let f=forkAt(z)
- if(f)return pathY(f,z,f.high)
+ let f=boardAt(z)
+ if(f)return pathY(f,z)
 
  let i=floor(z),frac=z-i
  if(i<0||i>=terrain.length-1)return 0
@@ -214,25 +203,24 @@ function step(dt){
  t+=dt;boost=max(0,boost-dt);flash=max(0,flash-dt);shake*=exp(-10*dt)
  lean+=((keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag)-lean)*dt*16
  updateBoards(dt)
- let route=forkAt(x),hill=slope(x),throttle=gas||keys.Space
- let extra=pump(dt,hill,route)
+ let board=boardAt(x),hill=slope(x),throttle=gas||keys.Space
+ let extra=pump(dt,hill,board)
  let acc=ground?((throttle?112-.67*v:-34-.2*v)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
  if(boost&&throttle&&ground)acc+=72
  pumpGrace=max(0,pumpGrace-dt)
  if(!throttle&&!pumpGrace){boost=0;acc=ground?acc-48:-39}
- let prev=v,ox=x;v=clamp(v+acc*dt,0,310);acc=(v-prev)/dt;// Extra travel distance along the winding lower road.
- let bend=route&&!route.high?sin(PI*(x-route.start)/(route.join-route.start))**2:0
- x+=v*dt/(1+1.7*bend)
+ let prev=v,ox=x;v=clamp(v+acc*dt,0,310);acc=(v-prev)/dt;
+ x+=v*dt
  let h=height(x),target=slope(x)
- let ramp=route&&!route.high?null:lips.find(b=>ox<=b&&x>b)
- let crest=(x>1130||lean<-.43)&&lean<.34&&!route&&ground&&!ramp&&v>70&&vy>0&&x<end-120&&vy-v*Math.tan(target)>3.1
+ let ramp=lips.find(b=>ox<=b&&x>b)
+ let crest=(x>1130||lean<-.43)&&lean<.34&&!board&&ground&&!ramp&&v>70&&vy>0&&x<end-120&&vy-v*Math.tan(target)>3.1
  if(ground&&(ramp||crest)){
   ground=false;flight=ramp||0;air=0;startAngle=a
   if(!ramp)vy=min(vy,56)
   if(ramp){
    y=height(ramp)
-   vy=route?clamp(v*.76+route.angle*105+route.omega*9-lean*86-(route.gap>150?30:20),8,min(192,28000/max(v,120))):(ramp===2630?12:ramp===3540?min(200,39000/max(v,140),v*1.31):ramp===1290?min(183,30900/max(v,140),v*1.16):ramp===4690?min(64,v*.55):min(164,v)*.78)-lean*(ramp===4690?60:32)
-   if(route){splash+=.31+abs(route.omega)*.18;rate+=route.omega*1.3}
+   vy=board?clamp(v*.76+board.angle*105+board.omega*9-lean*86-(board.gap>150?30:20),8,min(192,28000/max(v,120))):(ramp===2630?12:ramp===3540?min(200,39000/max(v,140),v*1.31):ramp===1290?min(183,30900/max(v,140),v*1.16):ramp===4690?min(64,v*.55):min(164,v)*.78)-lean*(ramp===4690?60:32)
+   if(board){splash+=.31+abs(board.omega)*.18;rate+=board.omega*1.3}
    tone(380,.12)
   }
   spin=0
@@ -257,7 +245,7 @@ function step(dt){
    splash+=.94;boost=combo=0;v*=.52;feedback('颠簸！提前收油','#ff9677',4);tone(110)
   }
  }
- if(route?.high&&ground&&abs(x-route.pivot)<90)rate-=route.omega*dt*9
+ if(board&&ground&&abs(x-board.pivot)<90)rate-=board.omega*dt*9
  juice(dt);floatTea(dt,acc)
  let force=clamp(acc,-80,80)*.0024+sin(a)*.34-lean*.035
  rate+=((force-wave)*82-rate*5)*dt;wave+=rate*dt;splash*=exp(-5*dt)
@@ -306,7 +294,7 @@ function scenery(base,bx){
  for(let j of [22,14,7]){r(0,base-j,W,2,'#50355d');r(0,base-j,W,1,'#ffb087')}
  for(let i=-1;i<W/315+2;i++){
  let X=i*315-(scroll+70)%315
- if(height(scroll+X)<-200)continue
+ if(boardAt(scroll+X))continue
  base=datum-height(scroll+X)
  r(X-2,base-91,4,94,ink);r(X-1,base-91,1,90,'#996085')
  r(X-4,base-16,8,16,ink);r(X-3,base-92,7,4,ink)
@@ -326,7 +314,7 @@ function scenery(base,bx){
  base=datum
  for(let i=0;i<W;i++){
  let z=scroll+i,Y=base-round(height(z))
- if(forkAt(z))continue
+ if(boardAt(z))continue
  if(Y>base+200)continue
  r(i,Y,1,H,'#332742')
  for(let [j,h,f] of [[0,2,ink],[2,2,'#ffe2a0'],[4,3,'#e18a75'],[7,14,'#645078'],[14,2,(z+3200)%32<18?'#f9d49f':'#645078'],[21,2,'#a87487'],[23,6,(z+2400)%24<12?'#ffbe6b':'#e26a5c'],[31,3,'#563756']])r(i,Y+j,1,h,f)
@@ -408,7 +396,7 @@ function intro(){
  }
  for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
  c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('压 坡 狂 飙',0,39,13,white)
+ label('极 限 飞 跃',0,39,13,white)
  c.restore()
 }
 const mint='#72ffe0'
@@ -422,28 +410,17 @@ function predict(){
  }
  return [z,height(z),0,false]
 }
-function drawFork(f,left,base){
+function drawBoard(f,left,base){
  const X=f.pivot-left,Y=base-84
  if(f.start-left>W||f.join<left)return
- // The coastal road runs behind the launch deck and is shaded once committed.
- for(let z=max(f.start,Math.ceil(left));z<f.join&&z<left+W;z++){
-  let u=z-left,h=base-pathY(f,z,false)
-  r(u,h+12,1,H,'#40385e')
-  r(u,h,1,17,ink);r(u,h+2,1,12,'#346971')
-  r(u,h+2,1,2,mint);r(u,h+8,1,1,z%21<12?'#befce4':'#346971')
-  if(z%23==0)r(u,h+17,3,44,'#615278')
- }
- if(f.high&&x>=f.start){
-  for(let i=1;i<f.gap;i++){
+ for(let i=f.start-f.lip;i<f.gap;i++){
    let z=f.lip-left+i,h=base+45+sin(i*.16+clock*4)*2
-   r(z,base-42,1,90,'#996ba1');for(let j=0;j<12;j++)if(sin(i*.16+14*j+clock*1.8)>.5)r(z,base-40+7*j,1,1,'#d791ad');r(z,h,1,H,'#463778');r(z,h,1,3,'#ffd1b2')
+   r(z,base+35,1,14,'#996ba1');for(let j=0;j<12;j++)if(sin(i*.16+14*j+clock*1.8)>.5)r(z,base-40+7*j,1,1,'#d791ad');r(z,h,1,H,'#463778');r(z,h,1,3,'#ffd1b2')
    for(let j=1;j<7;j++)if(sin(i*.1+j*14+clock*2)>.3)r(z,h+9*j,1,2,'#8773bb')
-  }
  }
  p.save()
- if(!f.high&&x>f.start)p.globalAlpha=.38
  for(let z=f.start;z<f.pivot-90;z++){
-  let u=z-left,h=base-pathY(f,z,true)
+  let u=z-left,h=base-pathY(f,z)
   r(u,h,1,16,ink);r(u,h+2,1,11,'#985036');r(u,h+2,1,3,gold)
   if(z%24<12)r(u,h+9,1,2,white)
  }
@@ -469,7 +446,7 @@ function drawFork(f,left,base){
 }
 function trackFX(base,bx){
  let left=x-bx
- for(let f of forks)drawFork(f,left,base)
+ for(let f of boards)drawBoard(f,left,base)
  for(let [b,l] of bumps){
   if(b-left>W+80||b+l<left)continue
   for(let j=0;j<54;j++)r(b+l/2-left+j-27,base-height(b+l/2+j-27),1,7,j%12<6?red:white)
@@ -512,22 +489,11 @@ function guidance(bx,base){
  let mid=W/2,top=mobile?max(164,H*.32):48
  let brake=bumps.some(([b,l])=>x>b+l/2-205&&x<b+l/2)
  if(brake)label(v>155?'！松手减速':'保持滑行',mid,H-75,12,v>155?gold:mint,2)
- let fork=upcoming(),route=forkAt(x)
- if(fork){
-  let h=mobile?H-112:H-84
-  for(let n of [0,1]){
-   let active=fork.high==!!n,col=n?gold:mint,X=mid+(n?55:-55)
-   c.fillStyle=ink;c.fillRect(X-52,h-12,104,24)
-   if(active){c.fillStyle=col;c.fillRect(X-50,h-10,100,20)}
-   label(n?'↑ 上滑 · 跷跷板':'↓ 下滑 · 稳妥绕行',X,h,10,active?ink:col)
-  }
-  c.fillStyle=ink;c.fillRect(mid-107,h+13,214,4)
-  c.fillStyle=fork.high?gold:mint;c.fillRect(mid-106,h+14,212*(fork.start-x)/360,2)
- }
- if(ground&&!route&&pumpGrace){label(banner,mid,top,17,mint,2)}else if(ground&&!route&&(pressing||charge>.15)){
+ let board=boardAt(x)
+ if(ground&&!board&&pumpGrace){label(banner,mid,top,17,mint,2)}else if(ground&&!board&&(pressing||charge>.15)){
   label(pressing&&slope(x+32)<-.08?'压坡蓄力  ››':'回中释放！',mid,top,15,mint,2)
- }else if(route&&ground){
-  label(route.high?(x<route.pivot?'跷跷板 · 后倾抬板':'起跳后滑回中间'):'滨海慢道 · 稳住奶茶',mid,top,13,route.high?gold:mint,2)
+ }else if(board&&ground){
+  label(x<board.pivot?'← 后倾抬板':'离板后回正',mid,top,14,gold,2)
  }else if(flash>.08&&ground){
   label(banner,mid,top-8*(.92-flash),(mobile?14:18)*(1+.24*kick),accent,2)
  }else if(!ground){
@@ -561,7 +527,7 @@ function rush(bx,base){
  for(let n=0;n<9;n++){
   let X=((n*119-x*1.58)%(119*9)+119*9)%(119*9)
   let Y=base+66-height(x+(X-bx)/1.58)
-  if(X>W||Y>H+25||Y<base-y+20||mode=="ready")continue
+  if(boardAt(x+(X-bx)/1.58)||X>W||Y>H+25||Y<base-y+20||mode=="ready")continue
   r(X,Y,8,50,ink);r(X+2,Y+2,4,7,gold);r(X+2,Y+11,4,2,red)
  }
  p.globalAlpha=.18+power*.5
@@ -620,7 +586,7 @@ function render(){
  panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
  for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
  c.drawImage(layer,0,0);label('按住加速',mid+12,B-1,18,ink)
- label('右滑压坡   ·   坡底回中   ·   上下滑选路',mid,B+35,10,white,1)
+ label('右滑压坡   ·   坡底回中   ·   左滑抬头',mid,B+35,10,white,1)
  }else if(mode=='run'){
  guidance(bx,base)
  meter(mid,B)
@@ -656,12 +622,12 @@ canvas.onpointerdown=e=>{
  if(j<h+29&&u<h+58&&mode!='done'&&mode!='failed'){
  if(u>h+27){mute=!mute;tone(700)}else if(mode=='ready'){mode='pause'}else pause()
  return}
- if(pointer==null&&press()){gas=true;startY=e.clientY;startX=e.clientX;pointer=e.pointerId;canvas.setPointerCapture(pointer)}
+ if(pointer==null&&press()){gas=true;startX=e.clientX;pointer=e.pointerId;canvas.setPointerCapture(pointer)}
 }
-canvas.onpointermove=e=>{if(pointer===e.pointerId){if(abs(e.clientY-startY)>30){choose(e.clientY<startY);startY=e.clientY}let reach=min(65,innerWidth*.125);drag=clamp((e.clientX-startX)/reach,-1,1);startX=e.clientX-drag*reach}}
+canvas.onpointermove=e=>{if(pointer===e.pointerId){let reach=min(65,innerWidth*.125);drag=clamp((e.clientX-startX)/reach,-1,1);startX=e.clientX-drag*reach}}
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(pointer===e.pointerId)release()}
 oncontextmenu=e=>e.preventDefault()
-onkeydown=e=>{if(e.repeat)return;sound();if(['ArrowUp','ArrowDown','KeyW','KeyS'].includes(e.code))choose(e.code=='ArrowUp'||e.code=='KeyW');if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
+onkeydown=e=>{if(e.repeat)return;sound();if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
 onkeyup=e=>keys[e.code]=false
 onblur=()=>{if(mode=='run')pause();motor()}
 let last=performance.now(),buffer=0
