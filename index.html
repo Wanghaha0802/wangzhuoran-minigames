@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.3</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19.4</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -197,7 +197,7 @@ function airControl(dt,h,target){
   let assist=vy<0&&clearance<max(40,-vy*.23)&&h>-150
    // Rear-wheel torque persists in flight. Closing the throttle lets the bike settle.
    const power=(gas||keys.Space)&&!braking(),speed=clamp(v/270,.4,1.45)
-   let torque=braking()?-2.7:power?speed*1.02:0
+   let torque=braking()?-2.7:power?speed*(assist?.55:1.02):0
    let error=wrap(a-(assist?target:0))
    let damping=power?(error>0?(assist?2.08:1.38):.98):assist?3.45:2.25
    turn=torque-error*damping
@@ -696,6 +696,11 @@ function step(dt){
  let acc=ground?((throttle?(201.6+16*tier+(ride===3?24:0))*(1+.05*tune[0])*(1-pen[0])-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
 
  if(ground&&wet())acc*=throttle?.9:.60
+ // On a climb a light front wheel costs drive. Forward lean keeps traction.
+ if(ground&&throttle&&hill>0){
+  const unloaded=clamp((pitch-.21)/.38,0,1)
+  acc-=v*unloaded*sin(hill)*2.3
+ }
  if(boost&&throttle&&ground)acc+=72
  acc+=windDrag(x)*(ground?1:.35)
  if(rage&&!braking())acc=max(acc,(cap()-v)*4)
@@ -737,7 +742,17 @@ function step(dt){
   if(cos(a)<-.3&&headY-13<=height(headX)){fail('翻车');return}
   if(h> -200&&y<=h&&(!ramp||vy<=0)){
    let contactAngle=wrap(a-target)
-   if(contactAngle< -1.14||contactAngle>1.22){tipCause=contactAngle>0?"车头过高，空中收油或点前倾":"车头过低，落地前点后倾";fail('翻车');return}
+   // At a convex crest the rear tire touches a flatter surface than the
+   // chassis midpoint. Keep the original impact and cargo loss on hard landings.
+   let rearAngle=contactAngle
+   if(contactAngle>1.22&&cos(a)>0){
+    const rearX=x-16*cos(a)
+    if(height(rearX)>-200)rearAngle=wrap(a-slope(rearX))
+   }
+   if(contactAngle< -1.14||(contactAngle>1.22&&rearAngle>1.22)){
+    tipCause=contactAngle>0?"车头过高，空中收油或点前倾":"车头过低，落地前点后倾"
+    fail('翻车');return
+   }
    if(air>.16){
     pitch=contactAngle*(contactAngle>0?.32:.47);pitchRate=clamp(spin,-3,2)
    }
@@ -748,9 +763,23 @@ function step(dt){
  if(ground){
   flight=null;air=0;y=h;vy=v*Math.tan(target);let pose=target-lean*(pressing?.06:.27)+pitch+clamp(acc*.00045,-.15,.12)+rear*.53
   if(lean<0&&target>0)pose+=lean*.16*clamp(target*4,0,1)
+  // Compress passive lift progressively as the climb steepens. A sustained
+  // pull can still lift the front wheel all the way over. Air rotation is free.
+  if(target>0&&pose>target){
+   const room=max(.22,1.46-target),start=room*.55
+   const extra=pose-target-start
+   if(extra>0){
+    const pull=clamp((backTime-.18)/.22,0,1)*max(0,-lean)
+    const travel=(room-start)*Math.tanh(extra/(room-start))
+    pose-=(extra-travel)*(1-pull)
+   }
+  }
   a=pose+wrap(a-pose)*max(0,1-dt*(20+24*grip-11*slip));spin=0
-  if(v>95&&(abs(a-target)>1.27||abs(a)>1.7)){
-   tipCause=a>0?'车头抬太高，上坡前倾或松油':'下坡少捏刹车，后倾稳住车尾'
+  // The hill alone cannot cause a rear rollover. Check the wheel angle against the road.
+  const tilt=wrap(a-target)
+  const overBackward=tilt>.87&&backTime>.25&&cos(a)<-.3
+  if(v>95&&(abs(tilt)>1.27||a< -1.7||overBackward)){
+   tipCause=tilt>0?(backTime>.18?'后倾过久，松开后倾或点前倾':'落坡前收油，点前倾压车头'):'下坡少捏刹车，后倾稳住车尾'
    fail('翻车');return
   }
   if(ox<10980&&x>=10980){
@@ -1144,7 +1173,7 @@ function home(mid,B){
  const left=mobile?12:16
  rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
  if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
- label('V19.3',W-left-74,left+12,8,white,1)
+ label('V19.4',W-left-74,left+12,8,white,1)
  let col=job.risk?peach:mint,active=!!book.active
  rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
  rect(X-w/2,Y-41,3,82,col)
@@ -1395,7 +1424,7 @@ function guidance(bx,base){
  let steep=ground&&v>165&&[.25,.50,.75,1].some(k=>slope(x+k*look)>.51)
  if(ground&&abs(pitch)>.42){
 
-  msg=pitch>0?'压车头 · 前倾':'抬车头 · 后倾';color='#ff9465'
+  msg=pitch>0?(backTime>.18?'松后倾 · 压车头':'前倾 · 稳住车速'):'抬车头 · 后倾';color='#ff9465'
  }else if(steep&&lean<.25&&pitch>=0){msg='陡坡 · 前倾压头';color=gold}
  else if(!ground&&abs(wrap(a))>.56&&abs(spin)<4){
   msg=wrap(a)>0?'收油 · 压车头':'点后倾';color=gold
