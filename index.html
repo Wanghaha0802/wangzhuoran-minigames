@@ -1,4 +1,4 @@
-<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"><title>这单不能超时｜物理跑酷 V19</title>
 <style>
 *{margin:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{background:#382441;overflow:hidden}canvas{display:block;width:100vw;height:100dvh;cursor:pointer}
 </style><canvas aria-label="这单不能超时，按住油门，左右控制车身，空格加速，S 刹车，F 氮气"></canvas>
@@ -44,13 +44,14 @@ const lines={
 }
 function pick(k){let list=lines[k];return list[(attempt+floor(x/91))%list.length]}
 function say(k,urgent=false){
+ if(kind&&(['spill','slam','flip','gravel','spring','hot'].includes(k)||/奶茶|半杯/.test(k)))k=k==='hot'?'送货还是发射火箭？':k.includes('10 秒')?'还有 10 秒，快到了吗？':k==='flip'?'我点的外卖也要坐过山车？':k==='spring'?'帮我直接送到八楼吧。':jokes[kind]
  if(t<until&&(!urgent||dialog?.startsWith('距离超时')))return
  dialog=lines[k]?pick(k):k;until=t+2.65
 }
 function updateOrder(dt){
  peak=max(peak,round(v*.36));topTier=max(topTier,tier)
  if(!ten&&t>=limit-10){ten=true;say('距离超时还有 10 秒，距离失业还有半杯。',true)}
- if(t>=nextPearl&&pearls.length>1){
+ if(kind===0&&t>=nextPearl&&pearls.length>1){
   let upside=invertedTea(),event=upside>.53||splash>1.03
   if(event){
    let b=pearls.reduce((l,r)=>l.z<r.z?l:r)
@@ -66,6 +67,10 @@ function updateOrder(dt){
  escaped=escaped.filter(b=>b.z<100&&abs(b.u)<135)
 }
 function result(){
+ if(!book.active||book.active.id<=book.serial)return
+ if(mode==='done'&&t>limit+(job.risk?0:20)+1e-7){failure='超时取消';mode='failed'}
+ if(mode==='done'&&job.risk&&(quality()<job.minQ||kind===5&&trip.slams)){failure='未达标';mode='failed'}
+
  let win=mode==='done',late=t>limit,spilled=round(loss*100)
  if(!win){
   award=failure==='落水'?'海底配送员':'倒立骑手'
@@ -77,18 +82,28 @@ function result(){
   quote=pearls.length===1?['这颗珍珠我得供起来。','就一颗？我还得切开分着吃。','这颗珍珠是全村的希望。'][attempt%3]:spilled>=50?pick('spill'):late?'这杯是昨天点的吗？':spilled<10?'满杯到手，这回真给五星。':'好险，吸管还够得着。'
   goal=late?'下局挑战 · 提前 '+Math.ceil(t-limit)+' 秒送到':spilled>10?'下局挑战 · 少洒 '+min(10,spilled)+'%':!wasWild?'下局挑战 · 触发一次暴走':'下局挑战 · 再快 1 秒'
  }
+ if(kind){
+  if(!win&&failure==='落水')quote='鱼给了五星，我没收到。'
+  if(win){award=quality()>=90&&!late?'完好送达':late?'迟到骑手':quality()<50?'一路颠簸':award
+   quote=quality()<70?jokes[kind]:'收到啦！这单给你五星。'
+   goal='下次挑战 · 品质 90% 以上'}
+  else if(failure==='翻车')quote='车轮朝天也能配送？'
+ }
+ if(!win&&!['翻车','落水'].includes(failure)){
+  award=failure;quote=failure==='未达标'?jokes[kind]:failure==='放弃'?'下次出发前先看好订单。':'顾客等到自己去取了。';goal=hints[kind]
+ }
  best.titles=best.titles||[]
  unlocked=!best.titles.includes(award)
  if(unlocked)best.titles.push(award)
  reward(win)
- let better=win&&(!best.time||t<best.time),clean=win&&(best.loss==null||loss<best.loss)
+ let better=win&&(!best.time||t<best.time),clean=win&&!kind&&(best.loss==null||loss<best.loss)
  newPB=better?'最快送达！':clean?'保杯新纪录！':peak>(best.peak||0)?'极速新纪录！':''
  if(better)best.time=t
  if(clean)best.loss=loss
  best.peak=max(peak,best.peak||0);best.flips=max(flips,best.flips||0)
- try{localStorage.setItem('tea-rush-8',JSON.stringify(best))}catch{}
+ settle(win)
 }
-const end=12400,limit=55
+const end=12400;let limit=55
 let pumpGrace,charge,pressing,kick,cam,trail,warning,wheel,fast,freeLift,liftV,pearls,rumble
 let tier,hold,bonus,bonusTime,moveName,lastWheel
 const launchDuration=3,topSpeed=240/.36,coastAir=39*.45
@@ -104,9 +119,9 @@ function toggleScheme(){
 function braking(){return brake||keys.ArrowDown||keys.KeyS}
 function steering(){return keys.ArrowLeft||keys.KeyA?-1:keys.ArrowRight||keys.KeyD?1:drag}
 function nitro(){
- if(mode!=='run'||energy<100||rage||braking())return
+ if(mode!=='run'||!health[5]||energy<100||rage||braking())return
  energy=0;rage=3;wasWild=true;kick=ring=1;boost=1;shake=4
- v=min(topSpeed,v+115);splash+=.23;rate+=2.2
+ trip.wear[5]++;trip.boosting=true;v=min(topSpeed,v+115);splash+=.23*(1+.03*tune[5]);rate+=2.2*(1+.03*tune[5])
  say('hot',true);tone(1470,.22);feedback('氮气暴走！',mint,4)
 }
 function pads(){
@@ -124,7 +139,7 @@ function drawPads(){
   if(on){c.fillStyle=col;c.fill()}
   let fg=on?ink:white
   label(name,0,4,10,fg)
-  label(['◀','▶',rage?rage.toFixed(1):energy===100?'GO':energy+'%','▼','▲'][id],0,-8,8,on?ink:col)
+  label(['◀','▶',rage?rage.toFixed(1):!health[5]?'禁用':energy>=100?'GO':floor(energy)+'%','▼','▲'][id],0,-8,8,on?ink:col)
   if(id===2&&!on){c.beginPath();c.arc(0,0,size-3,-PI/2,PI*(energy/50-.5));c.lineWidth=2;c.strokeStyle=mint;c.stroke()}
   c.restore()
  }
@@ -145,7 +160,7 @@ function release(){fingers.clear();gas=brake=false;drag=0;pointer=null}
 function weightTransfer(dt,hill,throttle){
  let speed=clamp((v-100)/170,0,1.4),rise=max(0,sin(hill)),drop=max(0,-sin(hill))
  let drive=throttle?1:0,brakingForce=braking()?1:0
- let load=speed*(x<620?.74:1)*(rise*(.34+drive*1.37)-drop*(.40+brakingForce*2.55+max(0,lean)*.65))
+ let load=speed*(x<620?.74:1)*(rise*(.34+drive*1.37*(1+.01*tune[0]))-drop*(.40+brakingForce*2.55+max(0,lean)*.65))
  // Leave some travel for the rider to counter a high-speed pitch-up.
  let target=load-lean*(.26+abs(load)*(load*lean>0?.58:.28))
  // A rider shifting forward unloads a raised front end faster than it rises.
@@ -158,7 +173,7 @@ function airControl(dt,h,target){
  let clearance=y-h
  let reverse=dir*spin>0
  turnTime=dir&&!reverse?min(.55,turnTime+dt*airScale):0
- let turn=dir?-dir*(6.4+turnTime*6)*(fleet.selected===2?1.12:1):0
+ let turn=dir?-dir*(6.4+turnTime*6)*(1-.01*tune[1])*(ride===2?1.12:1):0
  // Soften a rearward tap, reaching the full stunt rate after 120 ms.
  if(dir<0)turn*=.66+.34*min(1,turnTime/.12)
  if(!dir){
@@ -174,7 +189,7 @@ function airControl(dt,h,target){
  a+=spin*dt
 }
 
-const cap=()=>rage>0?topSpeed:310+15*tier
+const cap=()=>rage>0?topSpeed:(310+15*tier)*(1+tune[1]*.03)*(1-pen[1])
 function launchStep(dt){
  let old=launchTime
  launchTime=min(launchDuration,launchTime+dt)
@@ -185,6 +200,9 @@ function launchStep(dt){
  }
  launchTime=launchDuration
  startedFull=launchPower>=1
+ if(!book.active){
+  book.active={id:book.serial+1,job,route:routeId,ride};save()
+ }
  mode="run";syncFingersIfHeld()
  // The delivery clock starts when the wheels move.
  v=startedFull?290:80+launchPower*150
@@ -195,6 +213,7 @@ function launchStep(dt){
 }
 function launchPanel(mid,B){
  let u=launchTime/launchDuration,n=floor(u*3)
+ label('点暂停可取消发车',W/2,mobile?65:26,10,white,1.5)
  let y0=H*.29
  c.fillStyle='#21163252';c.fillRect(0,0,W,H)
  for(let i=0;i<3;i++){
@@ -217,7 +236,9 @@ function fireColor(){if(rage)return "hsl("+round(clock*260%360)+" 100% 73%)";ret
 function trick(name,points,impulse){
  let old=v
  tier=min(8,tier+points)
- if(!rage)energy=min(100,energy+points*14+(name.includes('空翻')?8:0))
+ if(name==='独轮')earn(10)
+ if(tier===8&&!trip.chain){trip.chain=true;earn(30)}
+ if(!rage&&health[5])energy=min(100,energy+(points*14+(name.includes('空翻')?8:0))*(1+.06*tune[5])*(1-pen[5]))
  hold=6;moveName=name
  burst(impulse+tier*4)
  bonus=round(v*.36)-round(old*.36);bonusTime=1.05
@@ -225,7 +246,7 @@ function trick(name,points,impulse){
 }
 function breakChain(){
  tier=max(0,tier-2);hold=tier?6:0
- rage=bonusTime=boost=pumpGrace=charge=0
+ trip.boosting=false;rage=bonusTime=boost=pumpGrace=charge=0
 }
 let pitch=0,pitchRate=0,tipCause=''
 function resetRide(){pitch=pitchRate=0;tipCause='' ;slip=0;grip=1;restart8();release();energy=turnTime=shock=rear=ring=0
@@ -252,9 +273,13 @@ function pump(dt,hill){
     pumpGrace=.48
     let before=v
     trick(grade,rank===2?2:1,0)
-    v=min(topSpeed,before*(1+gain/100));bonus=round((v-before)*.36)
+    v=min(topSpeed,before*(1+gain/100*(1-.02*tune[3])));bonus=round((v-before)*.36)
     gain=round((v/before-1)*100)
-    if(rank===2)ring=1
+    if(rank===2){
+     ring=1
+     const bottom=bowls.reduce((a,b)=>abs(a-x)<abs(b-x)?a:b)
+     if(bottom!==trip.lastPump){trip.lastPump=bottom;earn(5)}
+    }
     feedback(grade+(gain?' 压坡 +'+gain+'%':' 极速压坡'),fireColor(),3)
    }else{v*=.94;splash+=.15;feedback('提前松了！',gold,1)}
    charge=0
@@ -318,7 +343,7 @@ function motor(){
  set(wind.gain,on*(u*u*.23+kick*.17))
 }
 
-function reset(){weather=0;fanHits=0;garage=false;airScale=1;launchTime=launchPower=0;startedFull=false;resetRide();failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
+function reset(){selectJob();weather=0;fanHits=0;garage=false;airScale=1;launchTime=launchPower=0;startedFull=false;resetRide();failure="";startAngle=0;flight=null;air=boost=flash=shake=0;mode='ready';t=x=v=y=vy=a=spin=lean=drag=wave=rate=splash=loss=0;gas=false;ground=true;drops=[];pointer=null;keys={}}
 function tone(freq,len=.09){if(mute||!ac)return;let o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=freq;g.gain.value=.13;g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+len);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+len)}
 // Each ticket owns the terrain samples, mechanisms and weather sequence.
 let routeId,weatherPlan,bumps,springs,fans,lips,launchPads,bowls
@@ -331,18 +356,148 @@ const vehicles=[
 ]
 let fleet={deliveries:best.time?1:0,spins:best.flips||0,selected:0}
 try{Object.assign(fleet,JSON.parse(localStorage.getItem('tea-fleet-11')||'{}'))}catch{}
+// V19: one atomic save for offers, the current contract, wallet and independent builds.
+const parts=['电机','电池','轮胎','避震','餐箱','氮气'],prices=[100,200,350,550,900]
+const foods=['珍珠奶茶','炸鸡全家桶','海鲜汤面','冰淇淋圣代','鲜鸡蛋十枚','三层生日蛋糕']
+const pricesFood=[100,80,120,150,180,230]
+const hints=['控好油门，别洒出珍珠','重摔会震飞鸡块','汤碗怕急刹，提前松油','35 秒后开始融化','顺坡落地，保住十枚蛋','别长时间歪斜或倒挂']
+const jokes=['哥，这是奶茶还是奶盖？','全家桶怎么就剩桶了？','我点的汤面，送成了拌面。','我什么时候点的奶昔？','还差一步，帮我下锅吧。','三层变一层，蜡烛倒还站着。']
+const specials=[
+ [3,'急送圣代',360,180,45,75],[2,'宴会汤面',480,240,50,80],
+ [4,'十枚鲜蛋',650,320,52,90],[5,'婚礼蛋糕',900,450,50,90]]
+const six=(n=0)=>Array(6).fill(n)
+function factory(){return {hp:six(100),own:six(),lvl:six()}}
+vehicles.push(['应急小电驴','#abc8ec','#476386','免维修 · 仅接日常单','欠款或自有车全停驶时可借'])
+const slot='tea-courier-v19'
+let book={rev:0,wallet:0,normal:0,insured:0,serial:0,bag:[],last:-1,bikes:vehicles.map(factory),fleet,best}
+let dirty=false,stale=false
+try{
+ const raw=localStorage.getItem(slot)
+ if(raw){book=JSON.parse(raw);fleet=book.fleet;best=book.best}
+}catch{dirty=true}
+function save(){
+ try{
+  const raw=localStorage.getItem(slot)
+  if(raw&&JSON.parse(raw).rev!==book.rev){stale=true;return false}
+  let next={...book,rev:book.rev+1}
+  localStorage.setItem(slot,JSON.stringify(next));book.rev=next.rev;dirty=false;return true
+ }catch{dirty=true;return false}
+}
+window.addEventListener('storage',e=>{if(e.key===slot&&e.newValue&&JSON.parse(e.newValue).rev!==book.rev)stale=true})
 function available(i){return [true,fleet.deliveries>=1,fleet.spins>=3,fleet.deliveries>=3][i]}
-if(!available(fleet.selected))fleet.selected=0
-function saveFleet(){try{localStorage.setItem('tea-fleet-11',JSON.stringify(fleet))}catch{}}
+function roadworthy(i){return available(i)&&book.bikes[i].hp.slice(0,4).every(h=>h>0)}
+function canBorrow(){return book.wallet<0||![0,1,2,3].some(roadworthy)}
+function canRide(i){return i===4?canBorrow():roadworthy(i)}
+function autoRide(){
+ if(!canRide(fleet.selected))fleet.selected=[0,1,2,3,4].find(canRide)
+}
 function reward(win){
  let before=vehicles.map((_,i)=>available(i))
  fleet.deliveries+=Number(win);fleet.spins+=flips
  unlocks=vehicles.filter((_,i)=>!before[i]&&available(i)).map(v=>v[0])
- saveFleet()
 }
-function changeRide(){
- if(!available(previewBike))return
- fleet.selected=previewBike;saveFleet();garage=false;tone(880)
+function nextFood(){
+ if(!book.bag.length){
+  // Draw a weighted bag without adjacent repeats, including across refills.
+  let bag
+  for(let tries=0;;tries++){
+   if(tries===1000){
+    bag=[0,1,2,3,0,1,4,2,0,1,3,2,0,1,4,5,0,1,2,3]
+    if(book.last===0)bag.reverse()
+    break
+   }
+   bag=[0,0,0,0,0,1,1,1,1,1,2,2,2,2,3,3,3,4,4,5]
+   for(let i=19;i>0;i--){let j=floor(Math.random()*(i+1));[bag[i],bag[j]]=[bag[j],bag[i]]}
+   if((book.serial||bag[0]===0)&&bag[0]!==book.last&&!bag.some((q,i)=>i&&q===bag[i-1]))break
+  }
+  book.bag=bag
+ }
+ return book.bag.shift()
+}
+function deal(){
+ let kind=nextFood(),roll=Math.random(),delta=book.serial?(roll<.25?-10:roll<.75?0:10):0
+ book.offer={kind,name:foods[kind],price:pricesFood[kind]+delta,delta,seconds:55,fee:120,minQ:0,risk:false}
+ book.special=null;book.risky=false
+ if(book.normal>=5&&Math.random()<.25){
+  let n=Math.random(),[k,name,price,fee,seconds,minQ]=specials[n<.5?0:n<.8?1:n<.95?2:3]
+  book.special={kind:k,name,price,fee,seconds,minQ,risk:true}
+ }
+}
+autoRide()
+if(!book.offer){deal();save()}
+let job,kind,ride,tune,health,pen,protection,trip,bill,receiptAt=0
+function selectJob(){
+ job=book.active?.job||(book.risky&&book.special)||book.offer
+ kind=job.kind;limit=job.seconds;ride=book.active?.ride??fleet.selected
+ const car=book.bikes[ride]
+ tune=car.lvl.slice();health=car.hp.slice()
+ pen=health.map(q=>q>=60?0:q>=30?.05:.12)
+ protection=(1-tune[4]*.05)*(health[4]?1+pen[4]:1.25)
+ trip={pay:0,chain:false,lastPump:-Infinity,gas:0,skid:0,wear:six(),slams:0,tilt:0,eggs:0,hit:-5,boosting:false}
+}
+function eligible(o){
+ return !o.risk||fleet.selected!==4&&book.wallet>=max(0,o.fee-300)
+}
+function quality(){return clamp(round(100*(1-loss)),0,100)}
+function earn(n){trip.pay=min(200,trip.pay+n)}
+function hardLanding(){
+ let high=air>=1.5
+ trip.slams++;trip.wear[3]+=high?5:3;trip.wear[4]+=high?4:2;trip.hit=t
+ if(kind===1)loss+=protection*(high?.18:.08)
+ if(kind===4){trip.eggs+=protection*(high?3:1);loss=floor(trip.eggs+1e-8)/10}
+ if(kind===5)loss+=protection*.1
+ loss=min(1,loss)
+}
+function cargoStep(dt){
+ if(kind===3)loss=min(1,max(0,t-35)*.02*protection)
+ if(kind===5){
+  let angle=abs(wrap(a))
+  trip.tilt=angle>PI/4?trip.tilt+dt:0
+  if(trip.tilt>.25+1e-8)loss=min(1,loss+dt*protection*(angle>PI/2?.4:.2))
+ }
+ if(job.risk&&!trip.warn&&(quality()<job.minQ||kind===5&&trip.slams)){
+  trip.warn=true;say('未达挑战要求',true)
+ }
+}
+function payroll(o,q,seconds,problem,speed,boosted,progress){
+ let rows=[],waive=false,success=!problem
+ const add=(name,n)=>rows.push([name,n])
+ if(o.risk){
+  if(success){add('挑战配送费',o.price);add('特技',trip.pay)}
+  else add('挑战赔偿',-o.fee)
+ }else if(success){
+  let late=Math.ceil(seconds-o.seconds-1e-7)
+  add('配送费',o.price)
+  add(late>0?'超时':'提前',late<=0?max(0,floor((o.seconds-seconds)*5+1e-6)):late<=5?-late*5:late<=10?25-late*10:-100)
+  add('品质',q>=90?100:q>=70?60:q>=50?30:q>=30?-30:q>=10?-80:-o.price-50)
+  add('平稳',trip.slams?0:50);add('特技',trip.pay)
+ }else if(problem==='放弃')add('放弃订单',-30)
+ else if(problem==='超时取消')add('订单取消',-150)
+ else if(book.insured<3){waive=true;add('新手免赔',0)}
+ else{
+  let cost=progress>=.9?120:boosted?100:speed>120?80:50
+  add('事故赔偿',-cost);add('特技抵扣',min(cost-20,floor(.30*trip.pay)))
+ }
+ let total=rows.reduce((n,r)=>n+r[1],0)
+ if(book.wallet+total< -300){add('负债保护',-300-book.wallet-total);total=-300-book.wallet}
+ return {total,rows,waive}
+}
+function settle(win){
+ if(!book.active||book.active.id<=book.serial)return
+ let calc=payroll(job,quality(),t,win?'':failure,v*.36,!!rage,x/end)
+ if(calc.waive)book.insured++
+ if(win&&!job.risk)book.normal++
+ const damaged=failure==='翻车'||failure==='落水'
+ const crash=[4,3,4,6,5,2]
+ const usage=[Number(trip.gas+1e-8>=25),0,floor(trip.skid+1e-8),0,0,0]
+ let wear=trip.wear.map((n,i)=>ride===4?0:min(20,health[i],n+usage[i]+(damaged?crash[i]:0)+(win&&i<3?1:0)))
+ book.bikes[ride].hp=health.map((q,i)=>q-wear[i])
+ book.wallet+=calc.total
+ skipped=false;details=false;history=false;book.serial=book.active.id
+ bill={...calc,job,q:quality(),wear,ride,fail:failure,award,quote,goal,flips,peak,unlocks,newPB,route:routeId,time:t,progress:floor(100*min(1,x/end)),slams:trip.slams,pay:trip.pay}
+ receiptAt=performance.now();book.lastBill=bill
+ book.active=null;book.last=book.offer.kind
+ autoRide();deal();save()
 }
 const terrain=new Float32Array(end+1000)
 function segment(start,stop,fn){
@@ -432,7 +587,7 @@ function lift(z,q,speed){
  }
  return 0
 }
-shuffleRoute()
+if(book.active){course(book.active.route);reset()}else shuffleRoute()
 function height(z){
  let i=floor(z),frac=z-i
  if(i<0||i>=terrain.length-1)return 0
@@ -455,7 +610,7 @@ function cleanAngle(z,speed){
  return .16-(w===2||w===4?.025:0)-.025*clamp((speed-200)/190,0,1)
 }
 function land(target,impact){
- if(fleet.selected===1)impact*=.7
+ impact*=(ride===1?.7:1)*(1-tune[3]*.06)*(1+pen[3])
  rumble=min(1,impact/210);splash+=rumble*.12;liftV=-140;for(let b of pearls)b.dz+=impact*.46
  let err=abs(wrap(a-target)),turns=round(a/(2*PI))
  shock=1
@@ -466,13 +621,13 @@ function land(target,impact){
   splash+=slip*.27
  }
  if(turns&&abs(a-startAngle)>PI*1.5&&err<clean+.16){
-  flips+=abs(turns);say("flip");trick(abs(turns)*360+'°空翻',2*abs(turns),78+18*abs(turns));boost=1.75
+  earn([0,15,40,80][min(abs(turns),3)]);flips+=abs(turns);say("flip");trick(abs(turns)*360+'°空翻',2*abs(turns),78+18*abs(turns));boost=1.75
   feedback((turns>0?'后空翻':'前空翻')+' '+360*abs(turns)+'°  ×'+tier,fireColor(),3)
   tone(760,.18);setTimeout(()=>tone(1140,.22),95);splash+=.06;rate*=.2;return
  }
  a=target+wrap(a-target)
  if(err<clean){
-  if(air>.32){trick(air>1.85?'飞跃':'完美落地',1,48);ring=1}
+  if(air>.32){earn(5);trick(air>1.85?'飞跃':'完美落地',1,48);ring=1}
   else if(gas||keys.Space)burst(26)
   feedback(air>1.85?'超远飞跃！':'完美落地',fireColor(),2)
   tone(580+tier*35,.13);setTimeout(()=>tone(980,.18),85)
@@ -481,23 +636,25 @@ function land(target,impact){
   rear=.32;wheel=.22;trick('后轮滑行',1,14);feedback('后轮滑行',mint,1);splash+=.1
  }else if(err<.29){v*=.91;splash+=.16;feedback('稳住了',gold,1)
  }else{
-  say("slam");breakChain();v*=err>.75?.34:.61
-  splash+=(fleet.selected===1?.7:1)*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
+  hardLanding();say("slam");breakChain();v*=err>.75?.34:.61
+  splash+=(ride===1?.7:1)*(1-.06*tune[3])*(1+pen[3])*min(1.2,.18+err*.73+impact*.001);rate+=Math.sign(a-target)*err*3
   feedback(a>target?'重摔！再前倾些':'重摔！再后倾些','#ff836e',5);tone(84,.27)
  }
 }
 function step(dt){
  if(mode==='launch'){launchStep(dt);return}
  if(mode!='run')return
- t+=dt
+ t=round((t+dt)*120)/120
  if(rage&&floor(t*7)!==floor((t-dt)*7))tone([147,220,294,440,330,294,220,330][floor(t*7)%8],.085)
+ if(trip.boosting&&rage<=dt+1e-8){trip.wear[1]++;trip.boosting=false}
  rage=max(0,rage-dt);bonusTime=max(0,bonusTime-dt)
  if(!rage&&ground&&tier){hold-=dt;if(hold<=0){tier--;hold=1.5}}
  boost=max(0,boost-dt);flash=max(0,flash-dt);shake*=exp(-10*dt)
- lean+=(steering()-lean)*dt*(ground?22*grip:25*airScale)
+ lean+=(steering()-lean)*dt*(ground?22*grip*(1-.01*tune[4]):25*airScale)
  weather=conditions(x)
  let hill=slope(x),throttle=(gas||keys.Space)&&!braking()
 
+ if(throttle)trip.gas+=dt
  coastTime=throttle?0:coastTime+dt
  const pace=clamp((v-115)/215,0,1)
  if(ground){
@@ -506,12 +663,13 @@ function step(dt){
   const skid=braking()?pace*(.38+downhill*.48+1-slick):
    throttle?pace*max(0,abs(sin(hill))-.28)*(wet()?1.28:.8):0
   slip=clamp(slip+dt*(skid>slip?(skid-slip)*11:-(throttle||braking()?1.12:3.5)),0,1)
-  grip=clamp((1-pace*(1.13-slick))*(1-slip*.64),.28,1)
+  if(slip>.26&&v>20)trip.skid+=dt
+  grip=clamp((1+.04*tune[2])*(1-pace*(1.13-slick))*(1-slip*.64),.28,1)
  }else{grip=1;slip=max(0,slip-dt*2)}
  if(ground)weightTransfer(dt,hill,throttle)
  let extra=pump(dt,hill)
- let acc=ground?((throttle?201.6+16*tier-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
- if(ground&&throttle&&fleet.selected===3)acc+=24
+ let acc=ground?((throttle?(201.6+16*tier+(ride===3?24:0))*(1+.05*tune[0])*(1-pen[0])-.764*v:-(82+.2*v)*.45)-65*sin(hill)+max(0,-sin(hill))*62+extra): -3
+
  if(ground&&wet())acc*=throttle?.9:.60
  if(boost&&throttle&&ground)acc+=72
  acc+=windDrag(x)*(ground?1:.35)
@@ -519,7 +677,7 @@ function step(dt){
  pumpGrace=max(0,pumpGrace-dt)
  if(!rage&&!throttle&&!pumpGrace){boost=0;acc=ground?acc:-coastAir}
  if(ground&&acc>0&&throttle)acc*=grip
- if(braking()){acc=ground?-(wet()?232:348)*grip-48*sin(hill):-68;boost=0}
+ if(braking()){acc=ground?-(wet()?232:348)*grip*(1+.04*tune[2])*(1-pen[2])-48*sin(hill):-68;boost=0}
  let prev=v,ox=x;v=clamp(v+acc*dt,0,max(cap(),v-36*dt));acc=(v-prev)/dt;
  x+=v*dt
  let h=height(x),target=slope(x)
@@ -529,7 +687,7 @@ function step(dt){
  if(!ground&&fans.includes(ramp)&&y<164){fanHits++;vy=max(vy,50*airScale);kick=.7;tone(290,.26);feedback("气流接力！",mint,2)}
  if(ground&&(ramp||crest)){
   turnTime=0;airScale=max(1,v/315);ground=false;flight=ramp||0;air=0;startAngle=a
-  if(!ramp)vy=min(vy,42+max(0,pitch)*26)
+  if(!ramp)vy=min(vy,42+max(0,pitch)*26)*(1-.01*tune[2])
   if(ramp){
    y=height(ramp)
    if(fans.includes(ramp)){
@@ -590,11 +748,13 @@ function teaStep(dt,acc){
  // An inverted cup spills even when angular momentum carries the rider through a clean flip.
  let inversion=invertedTea()
  let over=(rage?.14:0)+abs(wave)+splash+inversion*.65+freeLift*.004-.25-loss*.75
- if(over>0){
- loss=min(1,loss+over*dt*(1.02-.44*loss))
+ if((kind===0||kind===2)&&over>0){
+ loss=min(1,loss+over*dt*(1.02-.44*loss)*protection*(kind===2?1.25:1))
  if(drops.length<35&&Math.random()<over*5)drops.push({s:inversion>.35?(Math.random()>.5?1:-1):wave>0?-1:1,u:0,k:Math.random()})
  }
  for(let d of drops)d.u+=dt;drops=drops.filter(d=>d.u<.48)
+ cargoStep(dt)
+ if(t>limit+(job.risk?0:20)+1e-7){fail('超时取消');return}
  if(x>=end&&ground){mode='done';result();release();tone(660,.3);setTimeout(()=>tone(880,.4),140)}
 }
 function sky(base){
@@ -663,8 +823,118 @@ function scenery(base,bx){
  let f=end-scroll
  if(f<W+40){r(f,base-85,4,85,ink);for(let i=0;i<8;i++)for(let j=0;j<5;j++)r(f+i*5,base-85+j*5,5,5,(i+j)%2?ink:white)}
 }
+// Local bike coordinates, wheels at (+/-16,-8). Each tier adds visible geometry.
+function drawKit(id,body,shade){
+ const [motor,batt,tire,sus,box,jet]=garage?viewLevels():tune
+ const steel='#d4e0f4',cyan='#41eeea',blue='#5277a2',pink='#fc8bbc'
+ for(let k of [-16,16]){
+  if(tire>=1)for(let j=0;j<8;j++){
+   let u=PI*j/4+x/8
+   r(k-1+7*cos(u),-9+7*sin(u),2,2,'#9383a2')
+  }
+  if(tire>=2){oval(k,-8,6,6,body);oval(k,-8,4,4,blue)}
+  if(tire>=3)for(let j=0;j<24;j++){
+   let u=PI*j/12+x/8;r(k-1+8*cos(u),-9+8*sin(u),3,2,j%4?ink:steel)
+  }
+  if(tire>=4)for(let j=0;j<5;j++){
+   let u=PI*2*j/5+x/8;line(k,-8,k+cos(u)*5,-8+sin(u)*5,white)
+  }
+  if(tire>=5){oval(k,-8,5,5,cyan);oval(k,-8,3,3,ink);r(k-1,-9,3,3,body)}
+ }
+ if(motor){
+  oval(-16,-8,3,3,steel);r(-17,-9,3,3,shade)
+  if(motor>=2)for(let j=0;j<3;j++)r(-13+j*2,-12,1,6,cyan)
+  if(motor>=3){panel(-14,-14,9,8,blue,1);r(-13,-12,6,1,steel);r(-13,-10,5,1,cyan)}
+  if(motor>=4){line(-14,-10,-9,-18,steel,2);line(-11,-10,-6,-18,shade,2)}
+  if(motor>=5){oval(-11,-10,5,5,cyan);oval(-11,-10,4,4,ink);oval(-11,-10,2,2,body)}
+ }
+ if(batt){
+  panel(-5,-13,13,7,blue,1);r(-3,-11,8,2,cyan)
+  if(batt>=2){r(-3,-13,2,7,steel);r(4,-13,2,7,steel)}
+  if(batt>=3){panel(-5,-8,13,5,shade,1);r(-2,-7,7,2,gold)}
+  if(batt>=4){line(-6,-13,-5,-5,steel,2);line(-5,-5,8,-5,steel,2)}
+  if(batt>=5){panel(7,-15,5,11,blue,1);r(8,-12,2,6,cyan);r(-5,-14,10,2,cyan)}
+ }
+ if(sus){
+  line(13,-23,17,-10,ink,4)
+  for(let j=0;j<4;j++)line(12+j,-21+j*3,16+j,-22+j*3,sus>=2?gold:steel,sus>=2?2:1)
+  if(sus>=3)panel(19,-23,5,10,pink,1)
+  if(sus>=4){line(9,-21,13,-11,ink,3);line(10,-21,14,-11,cyan,2)}
+  if(sus>=5){line(-24,-19,-17,-9,ink,4);line(-23,-19,-16,-9,cyan,2);r(-26,-20,5,4,steel)}
+ }
+ if(box){
+  for(let u of [-29,-15]){r(u,-40,5,3,steel);r(u,-25,5,3,steel)}
+  if(box>=2)for(let u of [-26,-16]){r(u,-39,2,16,ink);r(u-1,-31,4,3,white)}
+  if(box>=3){panel(-31,-44,23,6,shade,1);r(-28,-43,16,1,white)}
+  if(box>=4){r(-32,-43,3,21,blue);r(-11,-43,3,21,blue);r(-32,-24,24,2,steel)}
+  if(box>=5){panel(-35,-47,29,5,steel,1);r(-35,-44,2,24,cyan);r(-34,-21,20,2,cyan)}
+ }
+ if(jet){
+  if(jet>=2){panel(-34,-21,10,6,blue,1);r(-32,-20,6,2,cyan)}
+  if(jet>=4){line(-42,-21,-25,-17,ink,4);line(-42,-21,-25,-17,body,2)}
+  for(let n=0;n<(jet>=5?3:jet>=3?2:1);n++){
+   let y=-14+n*4,u=-31-n*2
+   panel(u,y,9,4,steel,1);r(u-1,y,2,4,cyan)
+   if(rage&&!garage)r(u-10,y+1,9,2,white)
+  }
+ }
+ let hp=garage?book.bikes[id].hp:health
+ if(min(...hp)<60){line(-25,-32,-22,-29,ink);line(-22,-29,-25,-26,ink)}
+ if(min(...hp)<30)for(let i=0;i<3;i++){
+  let q=(clock*1.7+i/3)%1;oval(-28-12*q,-12-14*q,round(q*4),round(q*4),'#433248b0')
+ }
+}
+function parcel(){
+ const q=quality(),hit=clamp((t-trip.hit)*2,0,1)
+ p.save();p.translate(0,15)
+ if(kind===1){
+  for(let i=0;i<Math.ceil(q/20);i++){
+   let u=-15+i*7,b=i%2*6+6*wave
+   line(u,b+6,u+4,b-12,white,3);oval(u+5,b-12,3,2,white)
+   oval(u,b+4,6,9,ink);oval(u,b+3,5,8,'#c76226');r(u-3,b-1,5,5,gold)
+  }
+  for(let j=0;j<26;j++){
+   let w=21-floor(j/5);r(-w,10+j,w*2,1,ink)
+   if(j<24)r(2-w,10+j,w*2-4,1,red)
+  }
+  r(-21,12,42,4,white);r(-17,28,34,3,white);panel(-8,15,16,14,gold)
+  if(hit<1){oval(13*hit,4-55*hit*(1-hit),5,7,gold);r(13*hit,1-55*hit*(1-hit),3,3,white)}
+ }else if(kind===2){
+  line(5,13,18,-12,ink,3);line(12,14,24,-10,gold,2)
+  for(let i=0;i<23;i++){let w=round(23*Math.sqrt(1-(i/23)**2));r(-w,11+i,w*2,1,ink);r(-w+2,11+i,w*2-4,1,'#5fc2d3')}
+  oval(0,10,24,9,ink);oval(0,10,21,7,white);oval(0,10,19,6,'#996054')
+  p.save();p.translate(0,10);p.rotate(clamp(wave,-.3,.3))
+  if(q){oval(0,0,round(18*q/100),5,'#e87935');for(let j=0;j<4;j++)r(-12+j*6,-3+sin(j+clock*4)*2,5,2,gold)}
+  p.restore();for(let d of drops)oval(d.s*22,6-d.u*66,2,2,'#ffbd4f')
+  r(-10,34,20,3,ink);r(-8,35,16,1,white)
+ }else if(kind===3){
+  panel(-16,13,32,22,'#a47bda');panel(-20,10,40,7,white,1);r(-11,20,22,3,pinkCream)
+  for(let j=0;j<Math.ceil(q/5);j++){
+   let w=18-floor(j*.78),u=round(sin(j*.58+wave)*3)
+   r(u-w,10-j,w*2,2,ink);r(u-w+2,10-j,w*2-4,2,j%6<3?pinkCream:'#fff1d3')
+  }
+  if(loss>.01)for(let i=0;i<3;i++)r(i*12-14,12,3,loss*15+sin(clock*4+i)*3+3,pinkCream)
+ }else if(kind===4){
+  panel(-24,-5,48,38,'#c58459')
+  for(let j=0;j<10;j++){
+   let u=j%5*9-18,b=floor(j/5)*17+5
+   oval(u,b,4,7,ink);oval(u,b,3,6,j<q/10?'#fff2d5':'#926252')
+   if(j>=q/10){r(u-3,b,7,3,gold);line(u,b-5,u-2,b-2,ink);line(u-2,b-2,u+1,b,ink)}
+  }
+ }else{
+  for(let j=0;j<3;j++){
+   let off=clamp(round(j*(5*wave+loss*5+sin(a)*2)),-10,10),b=32-j*(12-loss*5),w=22-4*j
+   panel(off-w,b-12,w*2,13,'#e17491');r(off-w+2,b-10,2*w-4,4,white);r(off-w+3,b-5,w*2-6,2,gold)
+   if(j===2){r(off-1,b-19,3,7,white);oval(off,b-21,2,3,gold)}
+  }
+ }
+ p.restore()
+ label(q+'%',W-(mobile?12:16)-28,(mobile?12:16)+98,13,q<30?red:white,2,'center','monospace')
+}
+const pinkCream='#ff9dc4'
+
 function bike(X,Y,angle){
- let id=garage?previewBike:fleet.selected,[,gold,paint]=vehicles[id]
+ let id=garage?previewBike:ride,[,gold,paint]=vehicles[id]
  p.save();p.translate(round(X),round(Y));p.rotate(-angle)
  for(let k of [-16,16]){
  oval(k,-8,8,8,ink);oval(k,-8,5,5,'#a58ca0');oval(k,-8,4,4,'#574867')
@@ -694,7 +964,7 @@ function bike(X,Y,angle){
  r(-6,-34,6,2,white);r(-9,-32,3,2,white)
  panel(-1,-29,18,5,gold,1);oval(-5,-23,5,5,ink);oval(-5,-23,3,3,'#f28b30')
  r(9,-23,2,4,ink);r(5,-19,3,2,'#ff9780');r(10,-17,2,1,ink)
- p.restore();p.restore()
+ p.restore();drawKit(id,gold,paint);p.restore()
 }
 function cup(X,Y){
  p.save();p.translate(round(X),round(Y))
@@ -724,8 +994,10 @@ let timer;function hud(){
  oval(l+15,h+15,8,8,ink);oval(l+15,h+15,6,6,gold);r(l+13,h+5,5,2,gold);r(l+15,h+10,1,6,ink);r(l+15,h+15,4,1,ink)
  let sec=Math.ceil(max(0,limit-t))
  timer=()=>label(t>limit?'+'+(t-limit).toFixed(1):(sec>=60?'01:':'00:')+String(sec%60).padStart(2,'0'),l+54,h+15,16,t>limit-5?'#ff8777':white,0,'center','monospace')
+ if(mode!=='ready'){
  panel(l,h+34,86,12,ink);r(l+4,h+38,77,4,'#796183');r(l+4,h+38,2+75*min(1,x/end),4,gold)
  r(l+76,h+35,1,10,white);for(let i=0;i<4;i++)for(let j=0;j<3;j++)r(l+76+i*2,h+35+j*2,2,2,(i+j)%2?ink:white)
+ }
  for(let z of [b,b-30])panel(z,h,24,24,'#4b345d')
  if(mode=='pause'){for(let i=0;i<6;i++)r(b+9+i,h+6+i,1,12-i*2,white)}
  else for(let i of [7,14])r(b+i,h+7,3,10,white)
@@ -733,19 +1005,8 @@ let timer;function hud(){
  if(mute){line(m+14,h+10,m+18,h+14,red);line(m+14,h+14,m+18,h+10,red)}
  else{r(m+14,h+10,1,5,white);r(m+17,h+9,1,7,white);r(m+16,h+8,1,1,white);r(m+16,h+16,1,1,white)}
  if(mode=="run")customer(mobile?W/2:W-h-91,mobile?29:h+60)
- p.save();p.translate(W-h-28,h+36);p.scale(.91,.91);cup(0,0);p.restore()
-}
-function intro(){
- let mid=W/2,yy=mobile?max(151,H*.34):H*.18,k=min(1,(W-(mobile?14:215))/299)
- c.save();c.translate(mid,yy);c.scale(k,k);c.transform(1,0,-.13,1,0,0)
- for(let i=0;i<6;i++){
- let z=(i-2.5)*47,u='这单不能超时'[i]
- label(u,z,5,46,ink,4);label(u,z,3,46,i<4?'#ec8064':'#e74a39',1);label(u,z,0,46,i<4?white:gold,1)
- }
- for(let s of [-1,1])for(let i=0;i<3;i++){c.fillStyle=gold;c.fillRect(s*60+(s<0?-1:0)*(24-i*6),35+i*5,24-i*6,2)}
- c.fillStyle=ink;c.fillRect(-55,28,110,23);c.fillStyle=red;c.fillRect(-53,30,106,18)
- label('连 坡 冲 刺',0,39,13,white)
- c.restore()
+ if(mode==='ready')return
+ p.save();p.translate(W-h-28,h+36);p.scale(.91,.91);if(kind)parcel();else cup(0,0);p.restore()
 }
 const mint='#72ffe0'
 function predict(){
@@ -811,33 +1072,257 @@ function customer(X,Y,scale=1){
 }
 function orderHUD(){
  let edge=mobile?12:16
- label('珍珠 ×'+pearls.length,W-edge-28,edge+113,9,pearls.length===1?gold:white,1.5)
+ label(kind?job.name:'珍珠 ×'+pearls.length,W-edge-28,edge+113,9,quality()<30?gold:white,1.5)
+ if(min(...health)<30)label('待修',edge+18,edge+84,9,'#ff9677',1)
+ if(job.risk)label(trip.warn?'未达标':'需 '+job.minQ+'%',W-edge-28,edge+126,9,trip.warn?peach:gold,1.5)
  if(rage){c.strokeStyle=fireColor();c.lineWidth=3;c.strokeRect(1,1,W-2,H-2)}
 }
-function receipt(){
- const cx=W/2,cy=H/2,done=mode==='done',w=min(268,W-12),col=done?mint:'#ff966c'
- c.fillStyle='#181029df';c.fillRect(0,0,W,H)
- c.fillStyle=ink;c.fillRect(cx-w/2,cy-150,w,302)
- c.fillStyle='#4b315e';c.fillRect(cx-w/2+3,cy-147,w-6,296)
- c.fillStyle=ink;c.fillRect(cx-w/2+6,cy-144,w-12,290)
- label((done?'配送完成':failure+'失败')+'   /   '+(unlocked?'新称号 ':'称号 ')+best.titles.filter(title=>title!=='半圈体验官').length,cx,cy-127,11,col)
- label(award,cx,cy-101,22,gold,1)
- label(quote,cx,cy-76,10,white)
- for(let i of [-1,1]){
-  let u=cx+i*51
-  label(done?(i<0?'迟到':'洒出'):(i<0?'已跑完':'最高速度'),u,cy-49,10,'#ecc7e8')
-  label(done?(i<0?max(0,t-limit).toFixed(1)+' 秒':round(loss*100)+'%'):(i<0?min(100,floor(x/end*100))+'%':peak+' km/h'),u,cy-27,17,white)
- }
- label('空翻 '+flips+' 圈   ·   连击 ×'+topTier+'   ·   珍珠 '+pearls.length+' 颗',cx,cy+1,10,col)
- label(newPB||'个人纪录',cx,cy+25,11,gold)
- label('最快 '+(best.time?best.time.toFixed(1)+'s':'—')+'   最少洒出 '+(best.loss==null?'—':round(best.loss*100)+'%'),cx,cy+44,10,white)
- label('极速 '+best.peak+' km/h   ·   单局空翻 '+best.flips+' 圈',cx,cy+60,10,white)
- label(unlocks.length?'解锁 '+unlocks.join(' · '):goal,cx,cy+86,10,col)
- chip(cx-74,cy+119,73,'重试 #'+routeId,'#533766',white,10)
- chip(cx,cy+119,65,'车库','#533766',mint)
- chip(cx+74,cy+119,73,done?'下一单':'换图',gold,ink)
+const plum='#51375e',ocean='#245366',peach='#ff9874',pale='#dcbfe0'
+let buttons=[],modal=null,part=0,tab='改装',preview=false,marked=new Set(),toast='',toastAt=0,sparks=0
+let skipped=false,details=false,history=false,lowOK=false
+const sign=n=>n>0?'+'+n:''+n
+function rect(x,y,w,h,col){c.fillStyle=col;c.fillRect(round(x),round(y),round(w),round(h))}
+function button(X,Y,w,name,action,col=plum,fg=white,sz=11,h=26){
+ rect(X-w/2,Y-h/2+2,w,h,ink);rect(X-w/2+1,Y-h/2,w-2,h-1,col)
+ rect(X-w/2+3,Y-h/2+1,w-6,1,'#ffffff36')
+ label(name,X,Y,sz,fg)
+ if(action)buttons.push({X,Y,w,h,name,action})
 }
-
+function coin(X,Y,n,align='center'){
+ let u=X-(align==='center'?(String(n).length*3.5+5):0)
+ rect(u-4,Y-5,9,10,'#ee932d');rect(u-5,Y-4,11,7,gold);rect(u-1,Y-3,2,6,'#c36d32')
+ label(n,u+10,Y,12,n<0?peach:gold,0,'left','monospace')
+}
+function notify(msg){toast=msg;toastAt=performance.now()+1650}
+function ask(title,body,yes,action){modal={title,body,yes,action};buttons=[]}
+function panelUI(w,h){
+ rect(0,0,W,H,'#160f24cc')
+ const X=W/2,Y=(H-h)/2
+ rect(X-w/2,Y,w,h,'#765181');rect(X-w/2+2,Y+2,w-4,h-4,'#241a34')
+ rect(X-w/2+4,Y+4,w-8,2,'#563661')
+ return Y
+}
+function jobRule(o){
+ return o.risk?o.seconds+'秒 · 品质≥'+o.minQ+'%'+(o.kind===5?' · 零重摔':''):o.seconds+'秒 · 翻车最高赔120'+(book.insured<3?' · 免赔余'+(3-book.insured)+'次':'')
+}
+function home(mid,B){
+ let compact=mobile&&H<460
+ let X=mobile?mid:mid+max(34,158-.175*W),Y=mobile?round(H*.383):round(H*.46),w=mobile?204:246
+ let titleY=mobile?(compact?73:H*.17):H*.165
+ c.save();c.translate(mid,titleY);let k=mobile?.68:.87;c.scale(k,k);c.transform(1,0,-.1,1,0,0)
+ for(let i=0;i<6;i++){
+  let u=(i-2.5)*47
+  label('这单不能超时'[i],u,4,45,'#e75d45',4);label('这单不能超时'[i],u,0,45,i>3?gold:white,2)
+ }
+ c.restore()
+ const left=mobile?12:16
+ rect(left,left,85,26,ink);coin(left+42,left+13,book.wallet)
+ if(book.lastBill&&!book.active)button(left+110,left+13,42,'上单 ›',()=>{bill=book.lastBill;history=true;details=false;skipped=true},plum,white,10,24)
+ label('V19',W-left-73,left+12,9,white,1)
+ let col=job.risk?peach:mint,active=!!book.active
+ rect(X-w/2-2,Y-43,w+4,88,ink);rect(X-w/2,Y-41,w,82,'#271b38')
+ rect(X-w/2,Y-41,3,82,col)
+ label(active?'恢复订单':job.risk?'挑战单':job.delta===10?'忙时单':job.delta===-10?'顺路单':'日常单',X-w/2+12,Y-28,10,col,0,'left')
+ label('#'+routeId+'  /  '+(ride===4?'应急车':vehicles[ride][0]),X+w/2-9,Y-28,9,pale,0,'right')
+ label(job.name,X-w/2+12,Y-7,16,white,0,'left');coin(X+w/2-47,Y-7,job.price,'left')
+ label(jobRule(job),X-w/2+12,Y+14,10,col,0,'left')
+ label(job.risk?eligible(job)?'失败赔 '+job.fee+'  ·  余额将为 '+(book.wallet-job.fee):ride===4?'应急车仅接日常单':'失败赔 '+job.fee+' · 需余额 ≥ '+max(0,job.fee-300):hints[kind],X-w/2+12,Y+31,10,white,0,'left')
+ if(book.special&&!active){
+  button(compact?X+32:X,Y+59,compact?w-64:w,job.risk?'切回日常  ·  '+book.offer.name:'挑战  '+book.special.name+'  +'+book.special.price+'  /  赔 '+book.special.fee+'  ›',()=>{
+   book.risky=!book.risky;selectJob();save();tone(740)
+  },job.risk?ocean:'#8a3a54',white,compact?9:11,24)
+ }
+ let y=B-40
+ if(active)button(mid,y,200,'放弃已接订单',abandon,plum,peach)
+ else{
+  button(mid-54,y,104,ride===4?'车库 · 借用中':canBorrow()?'车库 · 可借车':(min(...health)<30?'待修':'改装')+'车库 '+min(...health)+'%',openGarage,ocean,mint,10)
+  button(mid+54,y,104,'换图  #'+routeId,shuffleRoute,plum,white)
+ }
+ button(mid,B,162,active?'按住重新起步':'»  按住蓄力',null,gold,ink,17,33)
+ button(mid-54,B+33,104,dual?'双指 ⇄':'单指 ⇄',toggleScheme,plum,white,10,22)
+ button(mid+54,B+33,104,paceScale===1?'原速 1×':'控车 0.85×',togglePace,ocean,mint,10,22)
+ if(garage)showroom()
+ if(history)receipt()
+}
+const gains=['动力 +5%','极速 +3%','抓地制动 +4%','冲击 −6%','货损 −5%','充能 +6%']
+const costs=['抬头力矩 +1%','转速 −1%','起跳 −1%','压坡收益 −2%','倾斜响应 −1%','启动冲击 +3%']
+const shapes=['后轴帽 散热鳍 加宽外壳 双导管 环形电机罩','电池盒 固定带 双层电芯 外置护板 双侧电池舱','胎纹 轮辋 加粗胎面 五辐轮毂 封闭轮盘','弹簧 加粗线圈 储油罐 双筒减震 连杆后叉','护角 双扣带 加厚箱盖 外框架 悬挂箱架','小喷嘴 外置气瓶 双喷嘴 导流罩 三联喷口'].map(r=>r.split(' '))
+const impactNames=['动力','极速','制动力','落地冲击','货损','充能']
+const drains=['满油累计25秒、送达','完整暴走、送达','打滑、送达','落地重摔','重摔或翻车','启动氮气']
+function effect(i,n){return n===0?(i<4?'停驶':i===5?'氮气禁用':'货损 +25%'):n>=60?'正常':impactNames[i]+(i===3||i===4?' +':' −')+(n<30?12:5)+'%'}
+function viewLevels(){
+ const car=book.bikes[previewBike],lv=car.lvl.slice()
+ if(preview&&tab==='改装'&&car.own[part]<5)lv[part]=car.own[part]+1
+ return lv
+}
+function openGarage(){
+ if(book.active)return
+ garage=true;previewBike=fleet.selected;part=0;tab='改装';preview=false;marked.clear()
+}
+function browse(n){
+ previewBike=(previewBike+n+5)%5;preview=false;marked.clear();tone(540)
+}
+function chooseRide(){
+ if(!canRide(previewBike)){notify('请先修复停驶部件');return}
+ fleet.selected=previewBike;if(previewBike===4)book.risky=false;save();selectJob();garage=false;lowOK=false;tone(880)
+}
+function purchase(){
+ let car=book.bikes[previewBike],i=part,n=car.own[i],price=prices[n]
+ if(n>=5||previewBike===4||!available(previewBike))return
+ if(book.wallet<price){notify('还差 '+(price-book.wallet)+' 金币，先送几单吧');return}
+ preview=true
+ ask('安装'+shapes[i][n]+'？',parts[i]+' Lv.'+(n+1)+' · 扣 '+price+' · 剩 '+(book.wallet-price),'确定升级',()=>{
+  if(car.own[i]!==n||book.wallet<price)return
+  car.lvl[i]=car.own[i]=n+1;book.wallet-=price;preview=false;sparks=performance.now()
+  save();selectJob();tone(290);setTimeout(()=>tone(940),110);notify('已装上'+shapes[i][n])
+ })
+}
+function fixList(amount){
+ const hp=book.bikes[previewBike].hp
+ return hp.map((h,i)=>marked.has(i)?min(amount,100-h):0)
+}
+function repair(amount){
+ const car=book.bikes[previewBike],delta=fixList(amount),price=delta.reduce((a,b)=>a+b,0)
+ if(!price||previewBike===4||!available(previewBike)){notify('先勾选受损部件');return}
+ if(book.wallet<price){notify('余额不足 · 可减少勾选或借应急车');return}
+ ask('维修 '+marked.size+' 个部件？','恢复 '+price+' 点 · 花费 '+price+' 金币','确定维修',()=>{
+  car.hp=car.hp.map((h,i)=>h+delta[i]);book.wallet-=price;marked.clear()
+  autoRide();save();selectJob();tone(680);notify('修好了！改装等级已保留')
+ })
+}
+function showroom(){
+ buttons=[]
+ let X=W/2,Y=panelUI(min(W-8,300),350),id=previewBike,car=book.bikes[id],bikeInfo=vehicles[id]
+ let own=available(id),locked=!own&&id!==4,can=canRide(id),editing=own&&id!==4
+ let q=Y+19
+ label('改装车库',X-106,q,13,gold,0,'left');coin(X+19,q,book.wallet)
+ button(X+94,q,28,'×',()=>garage=false,plum,white,17,23)
+ let k=1.08
+ p.clearRect(0,0,W,H);p.save();p.translate(round(X),round(Y+92));p.scale(k,k)
+ oval(0,0,38,3,plum);bike(0,0,0);p.restore()
+ if(performance.now()-sparks<600)for(let j=0;j<20;j++){
+  let u=(performance.now()-sparks)/600
+  r(X+cos(j*5)*48*u,Y+63+sin(j*5)*40*u+10*u*u,2,3,j%2?white:gold)
+ }
+ c.drawImage(layer,0,0)
+ button(X-87,Y+65,34,'‹',()=>browse(-1),plum,white,20,32)
+ button(X+87,Y+65,34,'›',()=>browse(1),plum,white,20,32)
+ label(bikeInfo[0]+'  '+(id+1)+'/5',X,Y+106,12,bikeInfo[1])
+ label(bikeInfo[3],X,Y+122,10,white)
+ if(editing){
+  for(let j=0;j<2;j++){
+   let name=j?'维修':'改装'
+   button(X+(j?54:-54),Y+144,106,name+(j?' · '+min(...car.hp)+'%':''),()=>{tab=name;preview=false;marked.clear()},tab===name?ocean:plum,tab===name?mint:white,11,23)
+  }
+  let shop=tab==='改装'
+  let order=parts.map((_,i)=>i)
+  if(!shop)order.sort((a,b)=>car.hp[a]-car.hp[b])
+  order.forEach((i,j)=>{
+   let name=parts[i],u=X+((j%3)-1)*73,b=Y+173+floor(j/3)*28,sel=shop?part===i:marked.has(i)
+   button(u,b,71,name+(shop?' L'+car.lvl[i]:(sel?' ✓':' ')+car.hp[i]),()=>{
+    part=i;preview=false
+    if(!shop&&car.hp[i]<100){if(marked.has(i))marked.delete(i);else marked.add(i)}
+   },sel?'#843e62':'#433055',sel?gold:car.hp[i]<30?peach:white,10,24)
+  })
+  if(shop){
+   let n=car.own[part],l=car.lvl[part]
+   label(parts[part]+'  已购 '+n+'/5   ·   耐久 '+car.hp[part]+'%  '+effect(part,car.hp[part]),X,Y+224,10,white)
+   label('每级 '+gains[part]+'  /  '+costs[part],X,Y+241,10,mint)
+   for(let j=0;j<6;j++)button(X-90+36*j,Y+262,33,j===0?'原厂':String(j),()=>{
+    if(j>n){notify('请先购买该等级');return}
+    car.lvl[part]=j;preview=false;save();selectJob()
+   },l===j?gold:plum,l===j?ink:j>n?'#9981a1':white,10,22)
+   if(n<5){
+    button(X-53,Y+292,109,preview?'查看当前':'预览 · '+shapes[part][n],()=>preview=!preview,ocean,mint,10)
+    button(X+56,Y+292,103,'升级  '+prices[n]+' 币',purchase,'#ac4652',white)
+   }else label('已满级  ·  点上方数字自由调档',X,Y+292,11,gold)
+  }else{
+   let cost=n=>fixList(n).reduce((a,b)=>a+b,0)
+   label(parts[part]+' · '+effect(part,car.hp[part])+'  /  '+drains[part],X,Y+225,10,mint)
+   label('勾选受损部件 · 每点 1 币 · 已选 '+marked.size+' 项',X,Y+244,10,white)
+   button(X-56,Y+265,101,'全选受损',()=>marked=new Set(parts.map((_,i)=>i).filter(i=>car.hp[i]<100)),plum,white,10,21)
+   button(X+56,Y+265,101,'清空选择',()=>marked.clear(),plum,white,10,21)
+   button(X-55,Y+293,106,'各修10 · '+cost(10)+'币',()=>repair(10),ocean,mint,10)
+   button(X+55,Y+293,106,'修满 · '+cost(100)+'币',()=>repair(100),'#a44a60',white,10)
+  }
+ }else{
+  label(locked?'尚未解锁':can?'免费借用':'暂不可借',X,Y+166,16,gold)
+  label(bikeInfo[4],X,Y+192,11,white)
+  label('已送达 '+fleet.deliveries+' 单   ·   空翻 '+fleet.spins+' 圈',X,Y+216,11,mint)
+  label(id===4?'还清欠款且有可用车辆后自动归还':'完成条件即可解锁',X,Y+250,10,pale)
+ }
+ button(X,Y+325,216,can?id===fleet.selected?'返回接单':'使用这辆车':editing?'停驶 · 请修复零耐久部件':'返回接单',can?chooseRide:editing?()=>{tab='维修';preview=false}:()=>garage=false,can?gold:plum,can?ink:white,12,27)
+}
+function nextOrder(same=false){
+ history=false;details=false;skipped=false;lowOK=false
+ if(same)reset();else shuffleRoute()
+}
+function receipt(){
+ buttons=[]
+ const X=W/2,Y=panelUI(min(W-8,288),348),b=bill,ok=!b.fail,accent=ok?mint:peach
+ const pct=skipped?1:clamp((performance.now()-receiptAt)/840,0,1)
+ label(b.job.name+'   /   '+(b.fail||'配送完成')+'  #'+b.route,X,Y+21,11,accent)
+ label(b.award,X,Y+45,18,gold)
+ const late=max(0,b.time-b.job.seconds)
+ label('迟到 '+late.toFixed(1)+'s    品质 '+b.q+'%    路程 '+b.progress+'%',X,Y+69,11,white)
+ rect(X-109,Y+82,218,1,plum)
+ if(!details){
+  b.rows.forEach(([title,n],i)=>{
+   let yy=Y+97+i*(b.rows.length>5?16:18)
+   label(title,X-101,yy,11,white,0,'left')
+   label(sign(round(n*clamp(pct*b.rows.length-i,0,1))),X+100,yy,12,n<0?peach:mint,0,'right','monospace')
+  })
+  if(b.rows.length<5)label(b.fail?(b.waive?'新手免赔 · 磨损照记':book.wallet<0?'已负债 · 车库可免费借应急车':b.total<0?'付费上班，今天又亏了。':b.quote):'挑战成功 · 额外计入特技收入',X,Y+170,10,pale)
+ }else{
+  parts.forEach((n,i)=>{
+   let u=X+(i%2?53:-53),j=Y+102+floor(i/2)*23
+   label(n+'  −'+b.wear[i],u,j,11,b.wear[i]?peach:pale)
+  })
+  label(vehicles[b.ride][0]+' · 维修另计',X,Y+173,10,white)
+ }
+ rect(X-108,Y+191,216,37,'#402d4d')
+ label('本单',X-101,Y+209,10,pale,0,'left')
+ label(sign(round(pct*b.total)),X-47,Y+209,17,b.total<0?peach:gold)
+ label('余额',X+13,Y+209,10,pale);coin(X+64,Y+209,book.wallet)
+ label('空翻 '+b.flips+' 圈   ·   极速 '+b.peak+'   ·   '+(b.fail?'特技分 ':'特技 ')+b.pay+(b.fail?'':' 币'),X,Y+242,10,white)
+ let msg=b.ride!==4&&!roadworthy(b.ride)?'车辆停驶 · 请维修或换车':b.unlocks.length?'解锁 '+b.unlocks.join(' · '):b.fail?b.goal:b.newPB||b.quote
+ label(msg,X,Y+261,min(10,211/msg.length),accent)
+ button(X-54,Y+284,106,details?'工资明细':'磨损 −'+b.wear.reduce((a,b)=>a+b,0)+'  ›',()=>{details=!details;skipped=true},plum,white,10,23)
+ button(X+54,Y+284,106,'维修 / 改装',()=>{if(history)history=false;else nextOrder(true);openGarage()},ocean,mint,10,23)
+ if(history)button(X,Y+320,214,'返回接单',()=>history=false,gold,ink,12)
+ else{
+  button(X-55,Y+320,105,'同图新单',()=>nextOrder(true),plum,white,11,28)
+  button(X+55,Y+320,105,'下一单  ›',()=>nextOrder(),gold,ink,12,28)
+ }
+}
+function overlays(){
+ if(modal||stale){
+  buttons=[];let X=W/2,Y=panelUI(232,130)
+  label(stale?'存档已在其他页面更新':modal.title,X,Y+26,14,gold)
+  label(stale?'请刷新以免覆盖新进度':modal.body,X,Y+58,10,white)
+  if(stale)button(X,Y+99,140,'重新载入',()=>location.reload(),gold,ink)
+  else{
+   button(X-54,Y+99,98,'取消',()=>{modal=null;preview=false})
+   button(X+54,Y+99,98,modal.yes,()=>{let q=modal;modal=null;q.action()},gold,ink)
+  }
+ }
+ if(dirty&&!stale)button(W/2,14,208,'存档失败 · 点此重试',save,'#a02e48',white,10,22)
+ if(performance.now()<toastAt&&!modal){
+  let yy=garage?(H-350)/2+119:H/2
+  rect(W/2-112,yy-11,224,22,ink);label(toast,W/2,yy,10,gold)
+ }
+}
+function menuTap(X,Y){
+ const b=buttons.slice().reverse().find(b=>abs(X-b.X)<b.w/2&&abs(Y-b.Y)<=b.h/2+1)
+ if(b){buttons=[];b.action();render();return true}
+ if(garage||modal||stale)return true
+ if(history||mode==='done'||mode==='failed'){skipped=true;return true}
+ if(mode==='pause'&&abs(Y-schemeY())<16&&abs(X-W/2)<75){
+  if(X<W/2-10)toggleScheme();else togglePace()
+  return true
+ }
+ return false
+}
 function trackFX(base,bx){
  let left=x-bx;rides(left,base);turbines(left,base)
  for(let [b,l] of bumps){
@@ -1012,26 +1497,6 @@ function chip(X,Y,w,str,col=ink,fg=white,size=11){
  c.fillStyle=col;c.fillRect(X-w/2+2,Y-11,w-4,22)
  label(str,X,Y,size,fg)
 }
-function openGarage(){previewBike=fleet.selected;garage=true}
-function browse(n){previewBike=(previewBike+n+4)%4;tone(540)}
-function showroom(){
- let X=W/2,Y=H/2,i=previewBike,[name,paint,,perk,need]=vehicles[i],open=available(i)
- c.fillStyle='#140f24da';c.fillRect(0,0,W,H)
- c.fillStyle='#624474';c.fillRect(X-115,Y-151,230,302)
- c.fillStyle=ink;c.fillRect(X-112,Y-148,224,296)
- label('骑 手 车 库',X,Y-126,16,gold)
- label('×',X+92,Y-127,19,white)
- label('已送 '+fleet.deliveries+' 单    /    空翻 '+fleet.spins+' 圈',X,Y-102,10,white)
- p.clearRect(0,0,W,H);oval(X,Y-7,55,5,'#624474')
- p.save();p.translate(X,Y-8);p.scale(1.42,1.42);bike(0,0,0);p.restore();c.drawImage(layer,0,0)
- for(let d of [-1,1])chip(X+d*84,Y-46,32,d<0?'‹':'›','#533766',white,20)
- for(let j=0;j<4;j++){c.fillStyle=i===j?paint:'#755681';c.fillRect(X-26+j*14,Y+6,10,3)}
- label(name,X,Y+30,19,paint)
- label(perk,X,Y+55,12,white)
- label(open?i===fleet.selected?'当前座驾':'已解锁':need+' 解锁',X,Y+79,11,open?mint:gold)
- chip(X,Y+113,152,open?i===fleet.selected?'返回赛道':'骑这辆出发':'返回赛道',open?paint:'#b2a3bf',ink,13)
-}
-function chooseRide(){if(available(previewBike))changeRide();else garage=false}
 let paceScale=.85
 try{if(localStorage.getItem('tea-pace')==='1')paceScale=1}catch{}
 function togglePace(){
@@ -1046,33 +1511,8 @@ function schemeButton(){
  chip(X-43,Y,60,dual?'双指 ⇄':'单指 ⇄','#533766',white,11)
  chip(X+32,Y,82,paceScale===1?'原速 1×':'控车 0.85×','#264955',mint,11)
 }
-function menuTap(X,Y){
- if(!garage&&(mode==='ready'||mode==='pause')&&abs(Y-schemeY())<16&&abs(X-settingsX())<75){
-  if(X<settingsX()-10)toggleScheme()
-  else togglePace()
-  return true
- }
- let u=X-W/2,j=Y-H/2
- if(garage){
-  if(abs(j+46)<32&&abs(u)>52)browse(u<0?-1:1)
-  else if(abs(j-113)<20&&abs(u)<84)chooseRide()
-  else if(j< -106||abs(u)>115||j>151)garage=false
-  return true
- }
- if(mode==='ready'&&abs(Y-(H-(mobile?min(72,H*.13):49)-39))<16&&abs(u)<109){
-  if(u<0)openGarage();else shuffleRoute()
-  return true
- }
- if((mode==='done'||mode==='failed')&&abs(j-119)<19&&abs(u)<111){
-  if(u< -37)reset()
-  else if(u<37){reset();openGarage()}
-  else shuffleRoute()
-  return true
- }
- return false
-}
-
 function render(){
+ buttons=[];
  let width=W,tall=H,zoom=cam
  p.save();p.scale(zoom,zoom)
  W=Math.ceil(width/zoom);H=Math.ceil(tall/zoom)
@@ -1122,19 +1562,10 @@ function render(){
  rush(bx,base);p.restore();W=width;H=tall
 
  c.clearRect(0,0,W,H);c.drawImage(layer,0,0)
- p.clearRect(0,0,W,H);hud();c.drawImage(layer,0,0);timer()
+ p.clearRect(0,0,W,H);hud();c.drawImage(layer,0,0);if(mode!=='ready')timer()
  let mid=W/2,B=H-(mobile?min(72,H*.13):49)
- if(mode=='ready'){
- intro()
- chip(mid-54,B-39,104,'车库 · '+vehicles[fleet.selected][0],ink,mint,10)
- chip(mid+54,B-39,104,'换图  #'+routeId,ink,gold)
- p.clearRect(0,0,W,H);let z=round(mid)-75
- panel(z,B-16,150,39,ink);panel(z,B-17,150,36,'#eb7936');r(z+2,B-15,146,27,gold);r(z+4,B-14,142,2,'#fff397')
- for(let i=0;i<2;i++){line(z+21+i*8,B-7,z+26+i*8,B-2,ink,3);line(z+26+i*8,B-2,z+21+i*8,B+3,ink,3)}
- c.drawImage(layer,0,0);label('按住蓄力',mid+12,B-1,18,ink)
- label('上坡前倾  ·  腾空收油  ·  顺坡落地',mid,B+35,10,white,1)
- schemeButton()
- if(garage)showroom()
+ if(mode==='ready'){
+ home(mid,B)
  }else if(mode==='launch'){
  launchPanel(mid,dual?B-54:B)
  if(dual)drawPads()
@@ -1149,24 +1580,37 @@ function render(){
  label(mobile?'空中给油抬头 · 收油回正':'空格油门  A / D 倾斜  S 刹车  F 氮气',mid,H/2-4,10,white)
  schemeButton()
  label('点击继续',mid,H/2+57,16,gold,2)
- label('重新开始',mid,H/2+98,12,white,1)
+ label(book.active?'放弃订单':'回到首页',mid,H/2+98,12,white,1)
  }else receipt()
+ overlays()
+}
+function abandon(){
+ if(!book.active){reset();return}
+ if(mode==='run'||mode==='launch'){release();keys={};mode='pause'}
+ ask('放弃本单？','扣 '+(job.risk?job.fee:30)+' 金币 · 本单特技不入账','确认放弃',()=>fail('放弃'))
 }
 function press(){
- if(mode==='done')shuffleRoute()
- if(mode==='failed')reset()
- if(mode=='pause'){mode=t?'run':'ready';return}
- if(mode=='ready'){mode='launch';launchTime=launchPower=0;tone(480)}
+ if(modal||garage||history||stale)return false
+ if(mode==='done'||mode==='failed'){nextOrder(mode==='failed');return false}
+ if(mode==='pause'){pause();return false}
+ if(mode==='ready'){
+  if(!eligible(job)){notify(ride===4?'应急车仅接日常单':'余额不足，请切回日常单');return false}
+  if(!canRide(ride)){openGarage();return false}
+  if(!book.active&&!lowOK&&min(...health)<20){
+   ask('部件耐久偏低',parts[health.indexOf(min(...health))]+' · '+effect(health.indexOf(min(...health)),min(...health))+'，建议维修','继续出车',()=>{lowOK=true;notify('按住蓄力出发')})
+   return false
+  }
+  mode='launch';launchTime=launchPower=0;tone(480)
+ }
  return true
 }
-
-function pause(){if(mode==='launch'){release();reset();return}if(mode=='run'||mode=='pause'){mode=mode=='run'?'pause':t?'run':'ready';release();keys={}}}
+function pause(){if(mode==='launch'){release();reset();return}if(mode=='run'||mode=='pause'){mode=mode=='run'?'pause':book.active&&launchTime>=3?'run':'ready';release();keys={}}}
 function sound(){if(!ac&&window.AudioContext)ac=new AudioContext();if(ac?.state=='suspended')ac.resume()}
 canvas.onpointerdown=e=>{
  sound()
  let u=W-e.clientX*W/innerWidth,j=e.clientY*H/innerHeight,h=mobile?12:16
  if(menuTap(W-u,j))return
- if(mode=='pause'&&abs(u-W/2)<45&&abs(j-H/2-98)<17){reset();return}
+ if(mode=='pause'&&abs(u-W/2)<50&&abs(j-H/2-98)<17){abandon();return}
  if(j<h+29&&u<h+58&&mode!='done'&&mode!='failed'){
  if(u>h+27){mute=!mute;tone(700)}else if(mode=='ready'){mode='pause'}else pause()
  return}
@@ -1196,27 +1640,41 @@ canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
  syncFingers()
 }
 oncontextmenu=e=>e.preventDefault()
-onkeydown=e=>{if(e.repeat)return;sound()
+onkeydown=e=>{
+ if(e.repeat||stale)return
+ sound()
+ let k=e.code
+ if(modal){if(k==='Escape'){modal=null;preview=false}return}
+ if(history){if(k==='Escape')history=false;return}
  if(garage){
-  if(e.code==='ArrowLeft'||e.code==='ArrowRight')browse(e.code==='ArrowLeft'?-1:1)
-  if(e.code==='Space'||e.code==='Enter')chooseRide()
-  if(e.code==='Escape'||e.code==='KeyG')garage=false
+  if(k==='ArrowLeft'||k==='ArrowRight')browse(k==='ArrowLeft'?-1:1)
+  if(k==='Space'||k==='Enter')chooseRide()
+  if(k==='Escape'||k==='KeyG')garage=false
   return
  }
- if(['ready','failed','done'].includes(mode)){
-  if(e.code==='KeyN'){shuffleRoute();return}
-  if(e.code==='KeyG'){reset();openGarage();return}
+ if(k==='KeyR'||k==='KeyN'){
+  if(book.active)abandon()
+  else if(mode==='done'||mode==='failed')nextOrder(k==='KeyR')
+  else if(k==='KeyN')shuffleRoute()
+  else reset()
+  return
  }
- if(e.code==='KeyF'||e.code==='ShiftLeft'){nitro();return}
- if(e.code==='KeyV'&&!garage&&(mode==='ready'||mode==='pause')){togglePace();return}
- if(e.code==='KeyC'&&(mode==='ready'||mode==='pause')){toggleScheme();return}
- if(e.code=='Escape'||e.code=='KeyP')pause();else if(e.code=='KeyR')reset();else if(e.code!='Space'||press())keys[e.code]=true}
+ if(['ready','failed','done'].includes(mode)&&k==='KeyG'){
+  if(mode!=='ready')nextOrder(true)
+  openGarage();return
+ }
+ if(k==='KeyF'||k==='ShiftLeft'){nitro();return}
+ if(k==='KeyV'&&(mode==='ready'||mode==='pause')){togglePace();return}
+ if(k==='KeyC'&&(mode==='ready'||mode==='pause')){toggleScheme();return}
+ if(k==='Escape'||k==='KeyP')pause()
+ else if(k!=='Space'||press())keys[k]=true
+}
 onkeyup=e=>keys[e.code]=false
 onblur=()=>{if(mode=='run'||mode=='launch')pause();motor()}
 let last=performance.now(),buffer=0
 // Scale elapsed riding time, keeping the original physics step and the 3 real seconds of launch.
 function advanceFrame(elapsed){
- if(mode==='pause')return
+ if(mode==='pause'||stale||modal)return
  const dt=elapsed*(mode==='run'?paceScale:1)
  clock+=dt;buffer+=dt
  while(buffer+1e-10>=1/120){
